@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { ClientApiError } from "@/features/tickets/api/ticketsApi";
 import {
   PRIORITY_OPTIONS,
   type CreateTicketInput,
@@ -8,12 +9,13 @@ import {
 } from "@/types/ticket";
 
 interface TicketFormProps {
-  onCreateTicket: (input: CreateTicketInput) => void;
+  onCreateTicket: (input: CreateTicketInput) => Promise<void>;
 }
 
 interface FormErrors {
   title?: string;
   description?: string;
+  form?: string;
 }
 
 export function TicketForm({ onCreateTicket }: TicketFormProps) {
@@ -21,6 +23,7 @@ export function TicketForm({ onCreateTicket }: TicketFormProps) {
   const [description, setDescription] = useState("");
   const [priority, setPriority] = useState<TicketPriority>("medium");
   const [errors, setErrors] = useState<FormErrors>({});
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   function validate(nextTitle: string, nextDescription: string): FormErrors {
     const nextErrors: FormErrors = {};
@@ -36,7 +39,7 @@ export function TicketForm({ onCreateTicket }: TicketFormProps) {
     return nextErrors;
   }
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
     const nextErrors = validate(title, description);
@@ -45,16 +48,34 @@ export function TicketForm({ onCreateTicket }: TicketFormProps) {
       return;
     }
 
-    onCreateTicket({
-      title: title.trim(),
-      description: description.trim(),
-      priority,
-    });
-
-    setTitle("");
-    setDescription("");
-    setPriority("medium");
+    setIsSubmitting(true);
     setErrors({});
+
+    try {
+      await onCreateTicket({
+        title: title.trim(),
+        description: description.trim(),
+        priority,
+      });
+
+      setTitle("");
+      setDescription("");
+      setPriority("medium");
+    } catch (error) {
+      if (error instanceof ClientApiError) {
+        setErrors({
+          title: error.fieldErrors?.title,
+          description: error.fieldErrors?.description,
+          form: error.message,
+        });
+      } else {
+        setErrors({
+          form: "Could not submit ticket. Please try again.",
+        });
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
   }
 
   function handleTitleChange(value: string) {
@@ -75,7 +96,7 @@ export function TicketForm({ onCreateTicket }: TicketFormProps) {
     <section className="rounded-lg border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900">
       <h2 className="text-base font-semibold">Create Ticket</h2>
       <p className="mt-1 text-xs text-zinc-600 dark:text-zinc-400">
-        Submit an IT support request. Stored in memory for this session only.
+        Submit an IT support request saved directly to PostgreSQL.
       </p>
 
       <form onSubmit={handleSubmit} noValidate className="mt-4 space-y-4">
@@ -164,11 +185,21 @@ export function TicketForm({ onCreateTicket }: TicketFormProps) {
           </select>
         </div>
 
+        {errors.form && (
+          <p
+            role="alert"
+            className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900 dark:bg-red-950/60 dark:text-red-300"
+          >
+            {errors.form}
+          </p>
+        )}
+
         <button
           type="submit"
-          className="w-full rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
+          disabled={isSubmitting}
+          className="w-full rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-zinc-800 disabled:opacity-60 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
         >
-          Submit Ticket
+          {isSubmitting ? "Submitting..." : "Submit Ticket"}
         </button>
       </form>
     </section>

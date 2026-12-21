@@ -1,11 +1,18 @@
 "use client";
 
+import { useState, type FormEvent } from "react";
+import {
+  ClientApiError,
+  createTicketCommentRequest,
+  fetchTicketComments,
+} from "@/features/tickets/api/ticketsApi";
 import {
   PRIORITY_LABELS,
   STATUS_FILTER_OPTIONS,
   STATUS_LABELS,
   STATUS_OPTIONS,
   type Ticket,
+  type TicketComment,
   type TicketPriority,
   type TicketStatus,
   type TicketStatusFilter,
@@ -15,8 +22,13 @@ interface TicketListProps {
   tickets: Ticket[];
   totalCount: number;
   statusFilter: TicketStatusFilter;
+  isAdmin: boolean;
+  isLoading: boolean;
+  errorMessage: string | null;
+  updatingTicketId: string | null;
+  onRetry: () => void;
   onStatusFilterChange: (filter: TicketStatusFilter) => void;
-  onUpdateStatus: (ticketId: string, nextStatus: TicketStatus) => void;
+  onUpdateStatus: (ticketId: string, nextStatus: TicketStatus) => Promise<void>;
 }
 
 const PRIORITY_STYLES: Record<TicketPriority, string> = {
@@ -34,17 +46,190 @@ const STATUS_STYLES: Record<TicketStatus, string> = {
     "bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300",
 };
 
-function formatCreatedAt(isoDate: string): string {
+function formatDate(isoDate: string): string {
   return new Intl.DateTimeFormat("en-US", {
     dateStyle: "medium",
     timeStyle: "short",
   }).format(new Date(isoDate));
 }
 
+function shortId(id: string): string {
+  return id.length > 8 ? id.slice(0, 8) : id;
+}
+
+interface CommentsSectionProps {
+  ticketId: string;
+}
+
+function TicketCommentsSection({ ticketId }: CommentsSectionProps) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [comments, setComments] = useState<TicketComment[]>([]);
+  const [hasLoaded, setHasLoaded] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [draft, setDraft] = useState("");
+  const [isPosting, setIsPosting] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  async function loadComments() {
+    setIsLoading(true);
+    setErrorMessage(null);
+    try {
+      const data = await fetchTicketComments(ticketId);
+      setComments(data.comments);
+      setHasLoaded(true);
+    } catch (error) {
+      setErrorMessage(
+        error instanceof ClientApiError
+          ? error.message
+          : "Failed to load comments."
+      );
+    } finally {
+      setIsLoading(false);
+    }
+  }
+
+  function handleToggle() {
+    const nextOpen = !isOpen;
+    setIsOpen(nextOpen);
+    if (nextOpen && !hasLoaded && !isLoading) {
+      void loadComments();
+    }
+  }
+
+  async function handleAddComment(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setFormError(null);
+
+    const trimmed = draft.trim();
+    if (!trimmed) {
+      setFormError("Comment body is required.");
+      return;
+    }
+
+    setIsPosting(true);
+    try {
+      const { comment } = await createTicketCommentRequest(ticketId, {
+        body: trimmed,
+      });
+      setComments((prev) => [...prev, comment]);
+      setDraft("");
+    } catch (error) {
+      setFormError(
+        error instanceof ClientApiError
+          ? error.message
+          : "Failed to post comment."
+      );
+    } finally {
+      setIsPosting(false);
+    }
+  }
+
+  return (
+    <div className="mt-3 border-t border-zinc-200 pt-3 dark:border-zinc-800">
+      <button
+        type="button"
+        onClick={handleToggle}
+        aria-expanded={isOpen}
+        className="text-xs font-medium text-zinc-700 hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-zinc-100"
+      >
+        {isOpen
+          ? "Hide comments"
+          : hasLoaded
+            ? `Comments (${comments.length})`
+            : "Comments"}
+      </button>
+
+      {isOpen && (
+        <div className="mt-3 space-y-3">
+          {isLoading ? (
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">
+              Loading comments...
+            </p>
+          ) : errorMessage ? (
+            <div className="flex items-center justify-between gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900 dark:bg-red-950/60 dark:text-red-300">
+              <span>{errorMessage}</span>
+              <button
+                type="button"
+                onClick={() => void loadComments()}
+                className="underline"
+              >
+                Retry
+              </button>
+            </div>
+          ) : comments.length === 0 ? (
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">
+              No comments yet.
+            </p>
+          ) : (
+            <ul className="space-y-2">
+              {comments.map((comment) => (
+                <li
+                  key={comment.id}
+                  className="rounded-md border border-zinc-200 bg-white p-2.5 text-xs dark:border-zinc-800 dark:bg-zinc-900"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-medium text-zinc-800 dark:text-zinc-200">
+                      {comment.authorName}
+                      {comment.authorRole === "admin" ? " · Admin" : ""}
+                    </span>
+                    <span className="text-zinc-500 dark:text-zinc-400">
+                      {formatDate(comment.createdAt)}
+                    </span>
+                  </div>
+                  <p className="mt-1 whitespace-pre-wrap text-zinc-700 dark:text-zinc-300">
+                    {comment.body}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <form onSubmit={handleAddComment} noValidate className="space-y-2">
+            <label htmlFor={`comment-${ticketId}`} className="sr-only">
+              Add a comment
+            </label>
+            <textarea
+              id={`comment-${ticketId}`}
+              rows={2}
+              value={draft}
+              onChange={(event) => {
+                setDraft(event.target.value);
+                if (formError && event.target.value.trim()) {
+                  setFormError(null);
+                }
+              }}
+              placeholder="Write a comment..."
+              className="w-full rounded-md border border-zinc-300 bg-white px-2.5 py-1.5 text-xs text-zinc-900 outline-none focus:border-zinc-500 focus:ring-2 focus:ring-zinc-200 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:focus:border-zinc-500 dark:focus:ring-zinc-800"
+            />
+            {formError && (
+              <p role="alert" className="text-xs text-red-600 dark:text-red-400">
+                {formError}
+              </p>
+            )}
+            <button
+              type="submit"
+              disabled={isPosting}
+              className="rounded-md border border-zinc-300 bg-white px-3 py-1 text-xs font-medium text-zinc-800 hover:bg-zinc-100 disabled:opacity-60 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+            >
+              {isPosting ? "Posting..." : "Add comment"}
+            </button>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function TicketList({
   tickets,
   totalCount,
   statusFilter,
+  isAdmin,
+  isLoading,
+  errorMessage,
+  updatingTicketId,
+  onRetry,
   onStatusFilterChange,
   onUpdateStatus,
 }: TicketListProps) {
@@ -86,7 +271,27 @@ export function TicketList({
       </div>
 
       <div className="mt-4">
-        {totalCount === 0 ? (
+        {isLoading ? (
+          <div className="rounded-md border border-dashed border-zinc-300 px-4 py-8 text-center text-sm text-zinc-600 dark:border-zinc-700 dark:text-zinc-400">
+            Loading tickets...
+          </div>
+        ) : errorMessage ? (
+          <div
+            role="alert"
+            className="rounded-md border border-red-200 bg-red-50 px-4 py-6 text-center dark:border-red-900 dark:bg-red-950/60"
+          >
+            <p className="text-sm font-medium text-red-700 dark:text-red-300">
+              {errorMessage}
+            </p>
+            <button
+              type="button"
+              onClick={onRetry}
+              className="mt-3 rounded-md border border-red-300 px-3 py-1 text-xs font-medium text-red-700 hover:bg-red-100 dark:border-red-800 dark:text-red-300 dark:hover:bg-red-900/50"
+            >
+              Retry
+            </button>
+          </div>
+        ) : totalCount === 0 ? (
           <div className="rounded-md border border-dashed border-zinc-300 px-4 py-8 text-center dark:border-zinc-700">
             <p className="text-sm font-medium text-zinc-800 dark:text-zinc-200">
               No tickets yet
@@ -125,8 +330,11 @@ export function TicketList({
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-xs text-zinc-500 dark:text-zinc-400">
-                        {ticket.id}
+                      <span
+                        title={ticket.id}
+                        className="font-mono text-xs text-zinc-500 dark:text-zinc-400"
+                      >
+                        #{shortId(ticket.id)}
                       </span>
                       <span
                         className={`rounded px-2 py-0.5 text-xs font-medium ${PRIORITY_STYLES[ticket.priority]}`}
@@ -147,36 +355,42 @@ export function TicketList({
                       {ticket.description}
                     </p>
                     <p className="pt-1 text-xs text-zinc-500 dark:text-zinc-400">
-                      Created {formatCreatedAt(ticket.createdAt)}
+                      Created by {ticket.createdByName} ·{" "}
+                      {formatDate(ticket.createdAt)}
                     </p>
                   </div>
 
-                  <div className="shrink-0">
-                    <label
-                      htmlFor={`status-${ticket.id}`}
-                      className="block text-xs font-medium text-zinc-600 dark:text-zinc-400"
-                    >
-                      Status
-                    </label>
-                    <select
-                      id={`status-${ticket.id}`}
-                      value={ticket.status}
-                      onChange={(event) =>
-                        onUpdateStatus(
-                          ticket.id,
-                          event.target.value as TicketStatus
-                        )
-                      }
-                      className="mt-1 rounded-md border border-zinc-300 bg-white px-2.5 py-1.5 text-xs text-zinc-900 outline-none focus:border-zinc-500 focus:ring-2 focus:ring-zinc-200 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:focus:border-zinc-500 dark:focus:ring-zinc-800"
-                    >
-                      {STATUS_OPTIONS.map((option) => (
-                        <option key={option.value} value={option.value}>
-                          {option.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                  {isAdmin && (
+                    <div className="shrink-0">
+                      <label
+                        htmlFor={`status-${ticket.id}`}
+                        className="block text-xs font-medium text-zinc-600 dark:text-zinc-400"
+                      >
+                        Status
+                      </label>
+                      <select
+                        id={`status-${ticket.id}`}
+                        value={ticket.status}
+                        disabled={updatingTicketId === ticket.id}
+                        onChange={(event) =>
+                          void onUpdateStatus(
+                            ticket.id,
+                            event.target.value as TicketStatus
+                          )
+                        }
+                        className="mt-1 rounded-md border border-zinc-300 bg-white px-2.5 py-1.5 text-xs text-zinc-900 outline-none focus:border-zinc-500 focus:ring-2 focus:ring-zinc-200 disabled:opacity-60 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:focus:border-zinc-500 dark:focus:ring-zinc-800"
+                      >
+                        {STATUS_OPTIONS.map((option) => (
+                          <option key={option.value} value={option.value}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
                 </div>
+
+                <TicketCommentsSection ticketId={ticket.id} />
               </li>
             ))}
           </ul>

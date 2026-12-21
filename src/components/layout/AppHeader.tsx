@@ -21,7 +21,7 @@ export function AppHeader() {
           </nav>
         </div>
         <span className="rounded border border-zinc-200 px-2 py-0.5 text-xs font-medium text-zinc-600 dark:border-zinc-800 dark:text-zinc-400">
-          Phase 2 · Frontend
+          Phase 4 · Full-Stack API
         </span>
       </div>
     </header>

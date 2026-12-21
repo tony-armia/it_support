@@ -1,3 +1,5 @@
+import type { UserRole } from "@/types/auth";
+
 export type TicketPriority = "low" | "medium" | "high" | "critical";
 
 export type TicketStatus = "open" | "in_progress" | "resolved";
@@ -10,13 +12,43 @@ export interface Ticket {
   description: string;
   priority: TicketPriority;
   status: TicketStatus;
+  createdBy: string;
+  createdByName: string;
+  assignedTo: string | null;
   createdAt: string;
+  updatedAt: string;
+}
+
+export interface TicketComment {
+  id: string;
+  ticketId: string;
+  authorId: string;
+  authorName: string;
+  authorRole: UserRole | null;
+  body: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DashboardStats {
+  total: number;
+  open: number;
+  inProgress: number;
+  resolved: number;
 }
 
 export interface CreateTicketInput {
   title: string;
   description: string;
   priority: TicketPriority;
+}
+
+export interface UpdateTicketStatusInput {
+  status: TicketStatus;
+}
+
+export interface CreateCommentInput {
+  body: string;
 }
 
 export const PRIORITY_OPTIONS: readonly {

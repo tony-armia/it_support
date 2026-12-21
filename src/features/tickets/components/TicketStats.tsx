@@ -1,22 +1,25 @@
-import type { Ticket } from "@/types/ticket";
+import type { DashboardStats } from "@/types/ticket";
 
 interface TicketStatsProps {
-  tickets: Ticket[];
+  stats: DashboardStats;
+  scopeLabel: string;
+  isLoading: boolean;
 }
 
-export function TicketStats({ tickets }: TicketStatsProps) {
-  const totalCount = tickets.length;
-  const openCount = tickets.filter((t) => t.status === "open").length;
-  const inProgressCount = tickets.filter(
-    (t) => t.status === "in_progress"
-  ).length;
-  const resolvedCount = tickets.filter((t) => t.status === "resolved").length;
-
+export function TicketStats({
+  stats,
+  scopeLabel,
+  isLoading,
+}: TicketStatsProps) {
   const cards = [
-    { label: "Total Tickets", value: totalCount, note: "In current session" },
-    { label: "Open", value: openCount, note: "Awaiting action" },
-    { label: "In Progress", value: inProgressCount, note: "Being worked on" },
-    { label: "Resolved", value: resolvedCount, note: "Completed" },
+    { label: "Total Tickets", value: stats.total, note: scopeLabel },
+    { label: "Open", value: stats.open, note: "Awaiting action" },
+    {
+      label: "In Progress",
+      value: stats.inProgress,
+      note: "Being worked on",
+    },
+    { label: "Resolved", value: stats.resolved, note: "Completed" },
   ];
 
   return (
@@ -33,7 +36,7 @@ export function TicketStats({ tickets }: TicketStatsProps) {
             {card.label}
           </p>
           <p className="mt-2 text-2xl font-semibold tabular-nums">
-            {card.value}
+            {isLoading ? "—" : card.value}
           </p>
           <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
             {card.note}

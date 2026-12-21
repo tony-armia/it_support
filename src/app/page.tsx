@@ -6,8 +6,8 @@ export default function DashboardPage() {
       <section className="space-y-1">
         <h1 className="text-2xl font-semibold tracking-tight">Dashboard</h1>
         <p className="text-sm text-zinc-600 dark:text-zinc-400">
-          Create, filter, and update IT support tickets. All data is kept in
-          memory for Phase 2 and resets when you refresh the page.
+          Create, filter, comment on, and manage IT support tickets persisted in
+          PostgreSQL via protected Next.js API routes.
         </p>
       </section>
 
