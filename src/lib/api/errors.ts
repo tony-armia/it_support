@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { logServerError } from "@/lib/logging/logger";
 
 export type FieldErrors = Record<string, string>;
 
@@ -94,11 +95,7 @@ export function handleApiError(error: unknown) {
     return jsonError(error.status, error.code, error.message, error.fieldErrors);
   }
 
-  // Never log tokens, passwords, cookies, or full request payloads.
-  console.error(
-    "[API Error]",
-    error instanceof Error ? { name: error.name, message: error.message } : "Unknown error"
-  );
+  logServerError("API Error", error);
   return jsonError(
     500,
     "INTERNAL_SERVER_ERROR",

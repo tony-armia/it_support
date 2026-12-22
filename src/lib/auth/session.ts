@@ -1,6 +1,8 @@
 import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { connection } from "next/server";
 import { ApiError } from "@/lib/api/errors";
+import { isAdminRole } from "@/lib/auth/permissions";
+import { logServerError } from "@/lib/logging/logger";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import type { UserProfile, UserRole } from "@/types/auth";
 
@@ -81,10 +83,7 @@ export async function requireAuthenticatedUser(
     .maybeSingle<ProfileRow>();
 
   if (profileError) {
-    console.error("[Auth Profile Lookup Error]", {
-      code: profileError.code,
-      message: profileError.message,
-    });
+    logServerError("Auth Profile Lookup", profileError);
     throw new ApiError(
       500,
       "PROFILE_LOOKUP_FAILED",
@@ -104,7 +103,7 @@ export async function requireAuthenticatedUser(
 }
 
 export function requireAdmin(context: AuthenticatedContext): void {
-  if (context.profile.role !== "admin") {
+  if (!isAdminRole(context.profile.role)) {
     throw new ApiError(403, "FORBIDDEN", "Administrator access required.");
   }
 }

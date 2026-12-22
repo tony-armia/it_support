@@ -1,41 +1,40 @@
-import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { describe, expect, it } from "vitest";
 import {
   isValidUuid,
   validateCreateCommentPayload,
   validateCreateTicketPayload,
   validateStatusFilter,
   validateUpdateTicketPayload,
-} from "../src/lib/validation/tickets.ts";
+} from "@/lib/validation/tickets";
 
 describe("isValidUuid", () => {
   it("accepts valid UUID strings", () => {
-    assert.equal(isValidUuid("550e8400-e29b-41d4-a716-446655440000"), true);
-    assert.equal(isValidUuid("AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE"), true);
+    expect(isValidUuid("550e8400-e29b-41d4-a716-446655440000")).toBe(true);
+    expect(isValidUuid("AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE")).toBe(true);
   });
 
   it("rejects non-UUID strings", () => {
-    assert.equal(isValidUuid("TKT-1001"), false);
-    assert.equal(isValidUuid(""), false);
-    assert.equal(isValidUuid("not-a-uuid"), false);
-    assert.equal(isValidUuid("550e8400-e29b-41d4-a716-44665544000"), false);
+    expect(isValidUuid("TKT-1001")).toBe(false);
+    expect(isValidUuid("")).toBe(false);
+    expect(isValidUuid("not-a-uuid")).toBe(false);
+    expect(isValidUuid("550e8400-e29b-41d4-a716-44665544000")).toBe(false);
   });
 });
 
 describe("validateStatusFilter", () => {
   it("defaults null or empty value to all", () => {
-    assert.deepEqual(validateStatusFilter(null), { ok: true, value: "all" });
-    assert.deepEqual(validateStatusFilter(""), { ok: true, value: "all" });
-    assert.deepEqual(validateStatusFilter("all"), { ok: true, value: "all" });
+    expect(validateStatusFilter(null)).toEqual({ ok: true, value: "all" });
+    expect(validateStatusFilter("")).toEqual({ ok: true, value: "all" });
+    expect(validateStatusFilter("all")).toEqual({ ok: true, value: "all" });
   });
 
   it("accepts valid ticket statuses", () => {
-    assert.deepEqual(validateStatusFilter("open"), { ok: true, value: "open" });
-    assert.deepEqual(validateStatusFilter("in_progress"), {
+    expect(validateStatusFilter("open")).toEqual({ ok: true, value: "open" });
+    expect(validateStatusFilter("in_progress")).toEqual({
       ok: true,
       value: "in_progress",
     });
-    assert.deepEqual(validateStatusFilter("resolved"), {
+    expect(validateStatusFilter("resolved")).toEqual({
       ok: true,
       value: "resolved",
     });
@@ -43,21 +42,22 @@ describe("validateStatusFilter", () => {
 
   it("rejects invalid statuses", () => {
     const result = validateStatusFilter("closed");
-    assert.equal(result.ok, false);
+    expect(result.ok).toBe(false);
     if (!result.ok) {
-      assert.ok(result.fieldErrors.status);
+      expect(result.fieldErrors.status).toBeDefined();
     }
   });
 });
 
 describe("validateCreateTicketPayload", () => {
   it("accepts and trims a valid payload", () => {
-    const result = validateCreateTicketPayload({
-      title: "  VPN drops on macOS  ",
-      description: "  Disconnects every 15 minutes.  ",
-      priority: "high",
-    });
-    assert.deepEqual(result, {
+    expect(
+      validateCreateTicketPayload({
+        title: "  VPN drops on macOS  ",
+        description: "  Disconnects every 15 minutes.  ",
+        priority: "high",
+      })
+    ).toEqual({
       ok: true,
       value: {
         title: "VPN drops on macOS",
@@ -73,11 +73,11 @@ describe("validateCreateTicketPayload", () => {
       description: "",
       priority: "urgent",
     });
-    assert.equal(result.ok, false);
+    expect(result.ok).toBe(false);
     if (!result.ok) {
-      assert.ok(result.fieldErrors.title);
-      assert.ok(result.fieldErrors.description);
-      assert.ok(result.fieldErrors.priority);
+      expect(result.fieldErrors.title).toBeDefined();
+      expect(result.fieldErrors.description).toBeDefined();
+      expect(result.fieldErrors.priority).toBeDefined();
     }
   });
 
@@ -91,19 +91,19 @@ describe("validateCreateTicketPayload", () => {
       role: "admin",
       assigned_to: "00000000-0000-0000-0000-000000000001",
     });
-    assert.equal(result.ok, false);
+    expect(result.ok).toBe(false);
     if (!result.ok) {
-      assert.ok(result.fieldErrors.created_by);
-      assert.ok(result.fieldErrors.status);
-      assert.ok(result.fieldErrors.role);
-      assert.ok(result.fieldErrors.assigned_to);
+      expect(result.fieldErrors.created_by).toBeDefined();
+      expect(result.fieldErrors.status).toBeDefined();
+      expect(result.fieldErrors.role).toBeDefined();
+      expect(result.fieldErrors.assigned_to).toBeDefined();
     }
   });
 
   it("rejects non-object payloads", () => {
-    assert.equal(validateCreateTicketPayload(null).ok, false);
-    assert.equal(validateCreateTicketPayload([]).ok, false);
-    assert.equal(validateCreateTicketPayload("text").ok, false);
+    expect(validateCreateTicketPayload(null).ok).toBe(false);
+    expect(validateCreateTicketPayload([]).ok).toBe(false);
+    expect(validateCreateTicketPayload("text").ok).toBe(false);
   });
 
   it("enforces max length limits", () => {
@@ -112,41 +112,40 @@ describe("validateCreateTicketPayload", () => {
       description: "b".repeat(2001),
       priority: "low",
     });
-    assert.equal(result.ok, false);
+    expect(result.ok).toBe(false);
     if (!result.ok) {
-      assert.ok(result.fieldErrors.title);
-      assert.ok(result.fieldErrors.description);
+      expect(result.fieldErrors.title).toBeDefined();
+      expect(result.fieldErrors.description).toBeDefined();
     }
   });
 });
 
 describe("validateUpdateTicketPayload", () => {
   it("accepts status, priority, and assignedTo updates individually or together", () => {
-    assert.deepEqual(validateUpdateTicketPayload({ status: "in_progress" }), {
+    expect(validateUpdateTicketPayload({ status: "in_progress" })).toEqual({
       ok: true,
       value: { status: "in_progress" },
     });
-    assert.deepEqual(validateUpdateTicketPayload({ priority: "critical" }), {
+    expect(validateUpdateTicketPayload({ priority: "critical" })).toEqual({
       ok: true,
       value: { priority: "critical" },
     });
-    assert.deepEqual(
+    expect(
       validateUpdateTicketPayload({
         assignedTo: "550e8400-e29b-41d4-a716-446655440000",
-      }),
-      {
-        ok: true,
-        value: { assignedTo: "550e8400-e29b-41d4-a716-446655440000" },
-      }
-    );
-    assert.deepEqual(validateUpdateTicketPayload({ assignedTo: null }), {
+      })
+    ).toEqual({
+      ok: true,
+      value: { assignedTo: "550e8400-e29b-41d4-a716-446655440000" },
+    });
+    expect(validateUpdateTicketPayload({ assignedTo: null })).toEqual({
       ok: true,
       value: { assignedTo: null },
     });
   });
 
-  it("rejects empty update payloads", () => {
-    assert.equal(validateUpdateTicketPayload({}).ok, false);
+  it("rejects empty payloads", () => {
+    expect(validateUpdateTicketPayload({}).ok).toBe(false);
   });
 
   it("rejects unauthorized field updates", () => {
@@ -156,11 +155,11 @@ describe("validateUpdateTicketPayload", () => {
       created_by: "00000000-0000-0000-0000-000000000000",
       role: "admin",
     });
-    assert.equal(result.ok, false);
+    expect(result.ok).toBe(false);
     if (!result.ok) {
-      assert.ok(result.fieldErrors.title);
-      assert.ok(result.fieldErrors.created_by);
-      assert.ok(result.fieldErrors.role);
+      expect(result.fieldErrors.title).toBeDefined();
+      expect(result.fieldErrors.created_by).toBeDefined();
+      expect(result.fieldErrors.role).toBeDefined();
     }
   });
 
@@ -170,19 +169,18 @@ describe("validateUpdateTicketPayload", () => {
       priority: "urgent",
       assignedTo: "not-a-uuid",
     });
-    assert.equal(result.ok, false);
+    expect(result.ok).toBe(false);
     if (!result.ok) {
-      assert.ok(result.fieldErrors.status);
-      assert.ok(result.fieldErrors.priority);
-      assert.ok(result.fieldErrors.assignedTo);
+      expect(result.fieldErrors.status).toBeDefined();
+      expect(result.fieldErrors.priority).toBeDefined();
+      expect(result.fieldErrors.assignedTo).toBeDefined();
     }
   });
 });
 
 describe("validateCreateCommentPayload", () => {
   it("accepts and trims a valid comment body", () => {
-    assert.deepEqual(
-      validateCreateCommentPayload({ body: "  Checking logs.  " }),
+    expect(validateCreateCommentPayload({ body: "  Checking logs.  " })).toEqual(
       {
         ok: true,
         value: { body: "Checking logs." },
@@ -196,11 +194,11 @@ describe("validateCreateCommentPayload", () => {
       author_id: "00000000-0000-0000-0000-000000000000",
       ticket_id: "00000000-0000-0000-0000-000000000001",
     });
-    assert.equal(result.ok, false);
+    expect(result.ok).toBe(false);
     if (!result.ok) {
-      assert.ok(result.fieldErrors.body);
-      assert.ok(result.fieldErrors.author_id);
-      assert.ok(result.fieldErrors.ticket_id);
+      expect(result.fieldErrors.body).toBeDefined();
+      expect(result.fieldErrors.author_id).toBeDefined();
+      expect(result.fieldErrors.ticket_id).toBeDefined();
     }
   });
 });

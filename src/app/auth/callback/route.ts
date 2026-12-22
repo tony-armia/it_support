@@ -1,6 +1,7 @@
 import type { EmailOtpType } from "@supabase/supabase-js";
 import { NextResponse, type NextRequest } from "next/server";
 import { sanitizeNextPath } from "@/lib/auth/redirects";
+import { logServerError } from "@/lib/logging/logger";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 const ALLOWED_OTP_TYPES = new Set<EmailOtpType>([
@@ -39,8 +40,8 @@ export async function GET(request: NextRequest) {
         return NextResponse.redirect(new URL(nextPath, origin));
       }
     }
-  } catch {
-    // Fall through to clean login error redirect without leaking details.
+  } catch (error) {
+    logServerError("auth.callback", error);
   }
 
   return NextResponse.redirect(

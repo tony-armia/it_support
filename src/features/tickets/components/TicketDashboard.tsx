@@ -56,7 +56,9 @@ export function TicketDashboard({
   const [ticketsError, setTicketsError] = useState<string | null>(null);
   const [updatingTicketId, setUpdatingTicketId] = useState<string | null>(null);
   const [deletingTicketId, setDeletingTicketId] = useState<string | null>(null);
+  const [adminsError, setAdminsError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [actionSuccess, setActionSuccess] = useState<string | null>(null);
 
   const redirectToLogin = useCallback(() => {
     const target = mode === "admin" ? "/admin" : "/dashboard";
@@ -176,13 +178,22 @@ export function TicketDashboard({
     let cancelled = false;
     fetchAssignableAdmins()
       .then((data) => {
-        if (!cancelled) setAdmins(data.admins);
+        if (!cancelled) {
+          setAdmins(data.admins);
+          setAdminsError(null);
+        }
       })
       .catch((error: unknown) => {
         if (cancelled) return;
         if (error instanceof ClientApiError && error.status === 401) {
           redirectToLogin();
+          return;
         }
+        setAdminsError(
+          error instanceof ClientApiError
+            ? error.message
+            : "Failed to load assignable administrators."
+        );
       });
     return () => {
       cancelled = true;
@@ -192,29 +203,45 @@ export function TicketDashboard({
   function handleFilterChange(nextFilter: TicketStatusFilter) {
     setIsLoadingTickets(true);
     setTicketsError(null);
+    setActionError(null);
+    setActionSuccess(null);
     setStatusFilter(nextFilter);
   }
 
   async function handleSignOut() {
     setActionError(null);
-    const supabase = createSupabaseBrowserClient();
-    await supabase.auth.signOut();
-    router.replace("/login");
-    router.refresh();
+    setActionSuccess(null);
+    try {
+      const supabase = createSupabaseBrowserClient();
+      const { error } = await supabase.auth.signOut();
+      if (error) {
+        setActionError(error.message);
+        return;
+      }
+      router.replace("/login");
+      router.refresh();
+    } catch (error) {
+      setActionError(
+        error instanceof Error ? error.message : "Failed to sign out."
+      );
+    }
   }
 
   async function handleCreateTicket(input: CreateTicketInput) {
     setActionError(null);
+    setActionSuccess(null);
     await createTicketRequest(input);
     await Promise.all([loadDashboardData(), loadTicketsData(statusFilter)]);
   }
 
   async function handleUpdateTicket(ticketId: string, input: UpdateTicketInput) {
     setActionError(null);
+    setActionSuccess(null);
     setUpdatingTicketId(ticketId);
     try {
       await updateTicketRequest(ticketId, input);
       await Promise.all([loadDashboardData(), loadTicketsData(statusFilter)]);
+      setActionSuccess("Ticket updated successfully.");
     } catch (error) {
       if (error instanceof ClientApiError && error.status === 401) {
         redirectToLogin();
@@ -232,10 +259,12 @@ export function TicketDashboard({
 
   async function handleDeleteTicket(ticketId: string) {
     setActionError(null);
+    setActionSuccess(null);
     setDeletingTicketId(ticketId);
     try {
       await deleteTicketRequest(ticketId);
       await Promise.all([loadDashboardData(), loadTicketsData(statusFilter)]);
+      setActionSuccess("Ticket deleted successfully.");
     } catch (error) {
       if (error instanceof ClientApiError && error.status === 401) {
         redirectToLogin();
@@ -311,12 +340,30 @@ export function TicketDashboard({
         </div>
       )}
 
+      {adminsError && (
+        <div
+          role="alert"
+          className="rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200"
+        >
+          Assignee list unavailable: {adminsError}
+        </div>
+      )}
+
       {actionError && (
         <div
           role="alert"
           className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/60 dark:text-red-300"
         >
           {actionError}
+        </div>
+      )}
+
+      {actionSuccess && (
+        <div
+          role="status"
+          className="rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-300"
+        >
+          {actionSuccess}
         </div>
       )}
 
@@ -331,6 +378,7 @@ export function TicketDashboard({
         <TicketList
           tickets={tickets}
           totalCount={stats.total}
+          isTotalLoading={isLoadingDashboard}
           statusFilter={statusFilter}
           isAdmin={isAdminView}
           admins={admins}

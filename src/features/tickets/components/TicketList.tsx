@@ -24,6 +24,7 @@ import {
 interface TicketListProps {
   tickets: Ticket[];
   totalCount: number;
+  isTotalLoading?: boolean;
   statusFilter: TicketStatusFilter;
   isAdmin: boolean;
   admins: UserProfile[];
@@ -76,6 +77,7 @@ function TicketCommentsSection({ ticketId }: CommentsSectionProps) {
   const [draft, setDraft] = useState("");
   const [isPosting, setIsPosting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [formSuccess, setFormSuccess] = useState<string | null>(null);
 
   async function loadComments() {
     setIsLoading(true);
@@ -106,10 +108,15 @@ function TicketCommentsSection({ ticketId }: CommentsSectionProps) {
   async function handleAddComment(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setFormError(null);
+    setFormSuccess(null);
 
     const trimmed = draft.trim();
     if (!trimmed) {
       setFormError("Comment body is required.");
+      return;
+    }
+    if (trimmed.length > 2000) {
+      setFormError("Comment must be 2000 characters or fewer.");
       return;
     }
 
@@ -120,6 +127,7 @@ function TicketCommentsSection({ ticketId }: CommentsSectionProps) {
       });
       setComments((prev) => [...prev, comment]);
       setDraft("");
+      setFormSuccess("Comment added.");
     } catch (error) {
       setFormError(
         error instanceof ClientApiError
@@ -213,6 +221,14 @@ function TicketCommentsSection({ ticketId }: CommentsSectionProps) {
                 {formError}
               </p>
             )}
+            {formSuccess && (
+              <p
+                role="status"
+                className="text-xs text-emerald-700 dark:text-emerald-400"
+              >
+                {formSuccess}
+              </p>
+            )}
             <button
               type="submit"
               disabled={isPosting}
@@ -230,6 +246,7 @@ function TicketCommentsSection({ ticketId }: CommentsSectionProps) {
 export function TicketList({
   tickets,
   totalCount,
+  isTotalLoading = false,
   statusFilter,
   isAdmin,
   admins,
@@ -250,8 +267,11 @@ export function TicketList({
         <div>
           <h2 className="text-base font-semibold">Tickets</h2>
           <p className="text-xs text-zinc-600 dark:text-zinc-400">
-            Showing {tickets.length} of {totalCount} ticket
-            {totalCount === 1 ? "" : "s"}
+            {isLoading
+              ? "Loading tickets..."
+              : isTotalLoading
+                ? `Showing ${tickets.length} ticket${tickets.length === 1 ? "" : "s"}`
+                : `Showing ${tickets.length} of ${totalCount} ticket${totalCount === 1 ? "" : "s"}`}
           </p>
         </div>
 
@@ -302,7 +322,7 @@ export function TicketList({
               Retry
             </button>
           </div>
-        ) : totalCount === 0 ? (
+        ) : totalCount === 0 && tickets.length === 0 ? (
           <div className="rounded-md border border-dashed border-zinc-300 px-4 py-8 text-center dark:border-zinc-700">
             <p className="text-sm font-medium text-zinc-800 dark:text-zinc-200">
               No tickets yet

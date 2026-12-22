@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { ApiError } from "@/lib/api/errors";
+import { logServerError } from "@/lib/logging/logger";
 import type { UserProfile, UserRole } from "@/types/auth";
 import type {
   CreateCommentInput,
@@ -100,10 +101,7 @@ function throwDatabaseError(
   context: string,
   error: { code?: string; message?: string }
 ): never {
-  console.error(`[Database Error: ${context}]`, {
-    code: error.code,
-    message: error.message,
-  });
+  logServerError(`Database:${context}`, error);
 
   if (error.code === "42501") {
     throw new ApiError(
