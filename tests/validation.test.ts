@@ -121,11 +121,32 @@ describe("validateCreateTicketPayload", () => {
 });
 
 describe("validateUpdateTicketPayload", () => {
-  it("accepts a valid status update", () => {
+  it("accepts status, priority, and assignedTo updates individually or together", () => {
     assert.deepEqual(validateUpdateTicketPayload({ status: "in_progress" }), {
       ok: true,
       value: { status: "in_progress" },
     });
+    assert.deepEqual(validateUpdateTicketPayload({ priority: "critical" }), {
+      ok: true,
+      value: { priority: "critical" },
+    });
+    assert.deepEqual(
+      validateUpdateTicketPayload({
+        assignedTo: "550e8400-e29b-41d4-a716-446655440000",
+      }),
+      {
+        ok: true,
+        value: { assignedTo: "550e8400-e29b-41d4-a716-446655440000" },
+      }
+    );
+    assert.deepEqual(validateUpdateTicketPayload({ assignedTo: null }), {
+      ok: true,
+      value: { assignedTo: null },
+    });
+  });
+
+  it("rejects empty update payloads", () => {
+    assert.equal(validateUpdateTicketPayload({}).ok, false);
   });
 
   it("rejects unauthorized field updates", () => {
@@ -143,21 +164,30 @@ describe("validateUpdateTicketPayload", () => {
     }
   });
 
-  it("rejects invalid status values", () => {
-    const result = validateUpdateTicketPayload({ status: "closed" });
+  it("rejects invalid status, priority, and assignedTo values", () => {
+    const result = validateUpdateTicketPayload({
+      status: "closed",
+      priority: "urgent",
+      assignedTo: "not-a-uuid",
+    });
     assert.equal(result.ok, false);
     if (!result.ok) {
       assert.ok(result.fieldErrors.status);
+      assert.ok(result.fieldErrors.priority);
+      assert.ok(result.fieldErrors.assignedTo);
     }
   });
 });
 
 describe("validateCreateCommentPayload", () => {
   it("accepts and trims a valid comment body", () => {
-    assert.deepEqual(validateCreateCommentPayload({ body: "  Checking logs.  " }), {
-      ok: true,
-      value: { body: "Checking logs." },
-    });
+    assert.deepEqual(
+      validateCreateCommentPayload({ body: "  Checking logs.  " }),
+      {
+        ok: true,
+        value: { body: "Checking logs." },
+      }
+    );
   });
 
   it("rejects blank comments and disallowed fields", () => {

@@ -1,191 +1,145 @@
 # Internal IT Support Desk
 
-A minimal Internal IT Support Desk web application built for full-stack development learning and demonstration.
+A minimal Internal IT Support Desk web application built with Next.js App Router, TypeScript, Tailwind CSS, and Supabase (PostgreSQL + Auth).
 
-## Current Status: Phase 4 (Backend REST APIs & Supabase Integration)
+## Current Status: Phase 5 (Complete Auth, RBAC & Admin Workflows)
 
-Phase 4 connects the Next.js frontend to PostgreSQL via Supabase using official SDKs, protected Next.js REST API route handlers, server-side authentication and validation, a service/data-access layer, and PostgreSQL Row Level Security (RLS) policies.
+Phase 5 adds the full authentication lifecycle, automatic `employee` profile creation via PostgreSQL trigger, Next.js 16 `proxy.ts` cookie/session refresh, protected role-based dashboards (`/dashboard` and `/admin`), CSRF protection on cookie-authenticated mutations, `no-store` caching headers on private APIs, and complete administrator ticket workflows (assign, priority, status, comments, delete with confirmation).
 
-### Phase 4 Features
-- Browser (`src/lib/supabase/client.ts`) and server (`src/lib/supabase/server.ts`) Supabase clients using environment variables and the public anon key only (no `service_role` key used for normal ticket operations).
-- Minimal sign-in and sign-out UI (`AuthPanel`) for existing Supabase Auth test users.
-- Protected REST API route handlers:
-  - `GET /api/tickets` (supports `?status=all|open|in_progress|resolved`)
-  - `POST /api/tickets`
-  - `GET /api/tickets/:id`
-  - `PATCH /api/tickets/:id` (admin only; `status` updates only)
-  - `GET /api/tickets/:id/comments`
-  - `POST /api/tickets/:id/comments`
-  - `GET /api/dashboard` (returns role-scoped statistics and verified user profile)
-- Server-side auth verification (`requireAuthenticatedUser`) supporting browser cookies and `Authorization: Bearer <token>` headers (for Postman/API testing).
-- Strict server-side input validation (`src/lib/validation/tickets.ts`) rejecting invalid types, empty values, and disallowed fields (`created_by`, `author_id`, `role`, `assigned_to`, etc.).
-- Data-access/service layer (`src/features/tickets/services/ticketService.ts`).
-- New migration: `supabase/migrations/20261221103000_add_rls_policies_and_grants.sql` with least-privilege `GRANT`s, `public.is_admin()` helper, and RLS policies.
-- Loading, error (with retry), and empty states across dashboard stats, tickets, and comments.
-
-### Permission Model
-- **Anonymous / unauthenticated:** No database grants; all protected API routes return `401 Unauthorized`.
-- **Employee:** Creates tickets, views own tickets, reads/adds comments on own tickets, sees dashboard counts for own tickets only. Cannot update ticket status (`403 Forbidden`) or access another user's tickets (`404 Not Found`).
-- **Admin:** Views all tickets, updates ticket `status`, reads/adds comments on any ticket, sees dashboard counts across all tickets. Cannot edit profiles (prevents role escalation) or delete tickets/comments.
+### Phase 5 Features
+- **Auth lifecycle pages:** `/login`, `/register` (employee-only), `/forgot-password`, `/reset-password`, and `/auth/callback` (with open-redirect sanitization).
+- **Persistent sessions & refresh:** Official `@supabase/ssr` integration with Next.js 16 `src/proxy.ts` refreshing expired tokens on page navigation and redirecting unauthenticated visitors away from `/dashboard` and `/admin`.
+- **Automatic profile creation:** `public.handle_new_user()` trigger on `auth.users` always inserts `role = 'employee'` (ignores any client-supplied metadata role).
+- **Trusted admin provisioning:** No self-promotion UI or API; admins are promoted only via trusted SQL/administrative workflow (`supabase/examples/03_provision_admin.sql`).
+- **Role-based dashboards:**
+  - `/dashboard` (employees create tickets, view their own tickets, add comments; admins also see all tickets with a link to `/admin`).
+  - `/admin` (admins view all tickets, assign admins, update priority/status, respond with comments, and delete tickets with inline confirmation; employees receive a `403` Unauthorized Access state).
+- **Protected REST API routes:**
+  - `GET`, `POST /api/tickets`
+  - `GET`, `PATCH`, `DELETE /api/tickets/:id` (`PATCH`/`DELETE` admin only)
+  - `GET`, `POST /api/tickets/:id/comments`
+  - `GET /api/dashboard`
+  - `GET /api/admin/admins` (admin only)
+- **Defense-in-depth security:** Server-side `auth.getUser()` verification, CSRF `Origin`/`Sec-Fetch-Site` checks on cookie-authenticated mutations, `Cache-Control: no-store, private` headers, strict validation rejecting unauthorized fields, least-privilege grants, RLS policies, and role/assignee DB triggers.
 
 ## Technology Stack
 
-- **Framework:** Next.js 16 (App Router & Route Handlers)
+- **Framework:** Next.js 16 (App Router, `proxy.ts`, Route Handlers)
 - **UI Library:** React 19
 - **Language:** TypeScript 5
 - **Styling:** Tailwind CSS 4
-- **Linting:** ESLint 10
 - **Database & Auth:** PostgreSQL + Auth via Supabase (`@supabase/supabase-js`, `@supabase/ssr`)
-- **Tests:** Node built-in test runner (`node --test`) + API integration script
+- **Linting & Tests:** ESLint 10, Node built-in test runner (`node --test`), API integration script
 
 ## Project Structure
 
 ```text
 it_support/
-├── public/                                   # Static assets
 ├── scripts/
-│   ├── run-next.mjs                          # Runs Next.js with WASM SWC + Webpack on this machine
-│   └── test-api.mjs                          # Reproducible API integration test script
+│   ├── run-next.mjs                                         # Runs Next.js with WASM SWC + Webpack on this machine
+│   └── test-api.mjs                                         # Reproducible API & security integration tests
 ├── src/
+│   ├── proxy.ts                                             # Next.js 16 session refresh & page redirects
 │   ├── app/
-│   │   ├── api/
-│   │   │   ├── dashboard/route.ts            # GET /api/dashboard
-│   │   │   └── tickets/
-│   │   │       ├── route.ts                  # GET, POST /api/tickets
-│   │   │       └── [id]/
-│   │   │           ├── route.ts              # GET, PATCH /api/tickets/:id
-│   │   │           └── comments/route.ts     # GET, POST /api/tickets/:id/comments
-│   │   ├── globals.css
-│   │   ├── layout.tsx
-│   │   └── page.tsx
-│   ├── components/
-│   │   ├── layout/AppHeader.tsx
-│   │   └── ui/                               # Reusable UI primitives (future phases)
+│   │   ├── page.tsx                                         # Minimal landing page
+│   │   ├── login/page.tsx                                   # Sign-in page
+│   │   ├── register/page.tsx                                # Employee registration page
+│   │   ├── forgot-password/page.tsx                         # Request password reset email
+│   │   ├── reset-password/page.tsx                          # Set new password from recovery session
+│   │   ├── dashboard/page.tsx                               # Protected employee/standard dashboard
+│   │   ├── admin/page.tsx                                   # Protected administrator console
+│   │   ├── auth/callback/route.ts                           # Email verification & recovery callback
+│   │   └── api/
+│   │       ├── admin/admins/route.ts                        # GET assignable admins (admin only)
+│   │       ├── dashboard/route.ts                           # GET role-scoped stats & profile
+│   │       └── tickets/
+│   │           ├── route.ts                                 # GET, POST /api/tickets
+│   │           └── [id]/
+│   │               ├── route.ts                             # GET, PATCH, DELETE /api/tickets/:id
+│   │               └── comments/route.ts                    # GET, POST /api/tickets/:id/comments
+│   ├── components/layout/AppHeader.tsx
 │   ├── features/
-│   │   ├── auth/components/AuthPanel.tsx     # Minimal sign-in form
+│   │   ├── auth/components/                                 # AuthPanel, RegisterForm, ForgotPasswordForm, ResetPasswordForm
 │   │   └── tickets/
-│   │       ├── api/ticketsApi.ts             # Typed client fetch wrappers
-│   │       ├── components/                   # TicketDashboard, TicketForm, TicketList, TicketStats
-│   │       └── services/ticketService.ts     # Database data-access layer
+│   │       ├── api/ticketsApi.ts
+│   │       ├── components/                                  # TicketDashboard, TicketForm, TicketList, TicketStats
+│   │       └── services/ticketService.ts
 │   ├── lib/
-│   │   ├── api/errors.ts                     # Consistent JSON errors & JSON body parser
-│   │   ├── auth/session.ts                   # Server-side auth + profile verification
-│   │   ├── supabase/                         # env.ts, client.ts, server.ts
-│   │   └── validation/tickets.ts             # Pure validation functions
-│   └── types/
-│       ├── auth.ts
-│       └── ticket.ts
+│   │   ├── api/errors.ts                                    # ApiError, jsonPrivate (no-store), safe JSON parser
+│   │   ├── auth/                                            # session.ts, redirects.ts
+│   │   ├── security/csrf.ts                                 # Same-origin CSRF verification
+│   │   ├── supabase/                                        # env.ts, client.ts, server.ts, proxy.ts
+│   │   └── validation/tickets.ts
+│   └── types/                                               # auth.ts, ticket.ts
 ├── supabase/
 │   ├── migrations/
 │   │   ├── 20261221090000_create_it_support_schema.sql
-│   │   └── 20261221103000_add_rls_policies_and_grants.sql
+│   │   ├── 20261221103000_add_rls_policies_and_grants.sql
+│   │   └── 20261222090000_phase5_auth_rbac_and_admin_workflows.sql
 │   └── examples/
 │       ├── 01_seed_test_data.sql
-│       └── 02_crud_and_verification.sql
+│       ├── 02_crud_and_verification.sql
+│       └── 03_provision_admin.sql
 ├── tests/
-│   └── validation.test.ts                    # Unit tests for validation rules
-├── .env.example                              # Template for local environment variables
-├── eslint.config.mjs
-├── next.config.ts
-├── package.json
-├── postcss.config.mjs
-└── tsconfig.json
+│   ├── validation.test.ts
+│   └── redirects.test.ts
+├── .env.example
+└── package.json
 ```
 
-## Setup Instructions (Manual)
+## Manual Setup Instructions
 
-### 1. Install Dependencies
-```bash
-npm install
-```
+### 1. Apply Supabase Migrations (In Order)
+Run manually in **Supabase Dashboard → SQL Editor → New query**:
+1. `supabase/migrations/20261221090000_create_it_support_schema.sql` *(skip if already applied)*
+2. `supabase/migrations/20261221103000_add_rls_policies_and_grants.sql` *(skip if already applied)*
+3. `supabase/migrations/20261222090000_phase5_auth_rbac_and_admin_workflows.sql` *(non-destructive; preserves existing profiles, tickets, and comments)*
 
-### 2. Apply Supabase Migrations (SQL Editor)
-Do **not** deploy automatically—run both migrations manually in order in **Supabase Dashboard → SQL Editor → New query**:
-1. `supabase/migrations/20261221090000_create_it_support_schema.sql` (skip if already applied in Phase 3)
-2. `supabase/migrations/20261221103000_add_rls_policies_and_grants.sql`
+### 2. Configure Supabase Auth URLs & Email Verification
+In **Supabase Dashboard → Authentication**:
+- **Sign In / Providers → Email:** Ensure **Confirm email** is enabled for email verification.
+- **URL Configuration:**
+  - **Site URL:** `http://localhost:3010` (or `http://localhost:3000` if using port 3000)
+  - **Redirect URLs:** Add:
+    - `http://localhost:3010/auth/callback`
+    - `http://localhost:3010/auth/callback?next=/dashboard`
+    - `http://localhost:3010/auth/callback?next=/reset-password`
 
-### 3. Create Test Users & Seed Data
-In **Supabase Dashboard → Authentication → Users → Add user → Create new user** (check **Auto Confirm User**):
-- `employee@example.com` (role: `employee`)
-- `admin@example.com` (role: `admin`)
-- *(Optional, for cross-user tests)* `employee2@example.com` (role: `employee`)
-
-Insert matching rows into `public.profiles` (and optionally sample tickets/comments) using `supabase/examples/01_seed_test_data.sql`.
-
-### 4. Configure Environment Variables
-Copy `.env.example` to `.env.local` and paste your values from **Supabase Dashboard → Project Settings → API**:
+### 3. Environment Variables
+Copy `.env.example` to `.env.local` and paste your Supabase Project URL and **anon / publishable** key (either `NEXT_PUBLIC_SUPABASE_ANON_KEY` or `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` is supported):
 ```env
 NEXT_PUBLIC_SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
-NEXT_PUBLIC_SUPABASE_ANON_KEY=YOUR_SUPABASE_ANON_OR_PUBLISHABLE_KEY
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=YOUR_PUBLISHABLE_OR_ANON_KEY
 ```
-Never commit `.env.local`, and never put the `service_role` key in `NEXT_PUBLIC_*` variables.
+Never commit `.env.local`, and never place the `service_role` / secret key in `NEXT_PUBLIC_*` variables.
 
-### 5. Run Locally
-```bash
+### 4. Provision Administrators (Trusted Process Only)
+Use `supabase/examples/03_provision_admin.sql` in the Supabase SQL Editor to promote an existing verified user to `admin`.
+
+### 5. Restricting Registration for Real Internal Company Use
+This learning project uses **open email registration** with synthetic test users. Before using it as a real internal company system:
+1. **Disable public self-signup** in Supabase Auth (*Allow new users to sign up* → Off) and switch to IT-invited accounts, **OR**
+2. **Restrict email domains** (e.g., `@yourcompany.com` only) using a Supabase *Before User Created* Auth Hook (server-side, not just frontend validation).
+3. **Require MFA** for administrator accounts.
+4. **Configure custom SMTP** and strict **rate limits** on auth endpoints.
+
+## Running & Testing
+
+```powershell
+npm install
 npm run dev -- -p 3010
 ```
-Open [http://localhost:3010](http://localhost:3010) (use `-p 3000` if port `3000` is free on your machine).
-
-## Available Scripts
 
 | Command | Purpose |
 | --- | --- |
-| `npm run dev` | Start the local development server |
-| `npm run build` | Compile and build the application for production |
-| `npm run start` | Run the production build locally |
-| `npm run typegen` | Generate Next.js route helper types |
 | `npm run lint` | Run ESLint |
-| `npm test` | Run validation unit tests (`node --test`) |
-| `npm run test:api` | Run API integration tests against a running local server |
+| `npm test` | Run unit tests (`tests/validation.test.ts`, `tests/redirects.test.ts`) |
+| `npx tsc --noEmit` | TypeScript type checking |
+| `npm run build` | Production build |
+| `npm run test:api` | API & security integration tests against a running local server |
 
-## Postman Testing Guide
-
-1. **Get a Bearer JWT token for a test user:**
-   - **Method:** `POST`
-   - **URL:** `https://<YOUR_PROJECT_REF>.supabase.co/auth/v1/token?grant_type=password`
-   - **Headers:**
-     - `apikey`: `<YOUR_ANON_KEY>`
-     - `Content-Type`: `application/json`
-   - **Body (raw JSON):**
-     ```json
-     { "email": "employee@example.com", "password": "YOUR_PASSWORD" }
-     ```
-   - Copy `access_token` from the response. Repeat for `admin@example.com` (and optionally `employee2@example.com`).
-
-2. **Configure Postman Authorization:**
-   - Under the request's **Authorization** tab, pick **Bearer Token** and paste `access_token`.
-
-3. **Test endpoints (base URL: `http://localhost:3010`):**
-   - `GET /api/dashboard` → `200` with `{ stats, user }`
-   - `GET /api/tickets` → `200` with `{ tickets }` (try `?status=open` and `?status=invalid` → `400`)
-   - `POST /api/tickets` → `201` with `{ title, description, priority }`
-   - `GET /api/tickets/:id` → `200` (own or admin), `400` (bad UUID), `404` (missing or another user's ticket)
-   - `PATCH /api/tickets/:id` → `{ "status": "in_progress" }` (`200` for admin, `403` for employee, `400` for disallowed fields like `title`/`created_by`)
-   - `GET /api/tickets/:id/comments` → `200` (own or admin), `404` (other employee)
-   - `POST /api/tickets/:id/comments` → `201` with `{ "body": "Checking logs" }`
-   - Remove the Bearer token and repeat any request → `401 Unauthorized`
-
-## Reproducible Automated API Tests
-
-With the dev server running on port `3010` and `.env.local` configured:
-```powershell
-$env:API_BASE_URL = "http://localhost:3010"
-$env:TEST_EMPLOYEE_EMAIL = "employee@example.com"
-$env:TEST_EMPLOYEE_PASSWORD = "YOUR_EMPLOYEE_PASSWORD"
-$env:TEST_ADMIN_EMAIL = "admin@example.com"
-$env:TEST_ADMIN_PASSWORD = "YOUR_ADMIN_PASSWORD"
-# Optional cross-user isolation tests:
-$env:TEST_EMPLOYEE2_EMAIL = "employee2@example.com"
-$env:TEST_EMPLOYEE2_PASSWORD = "YOUR_EMPLOYEE2_PASSWORD"
-
-npm run test:api
-```
-*(Running `npm run test:api` without `TEST_*` credentials still verifies all unauthenticated `401` responses.)*
-
-## Windows Note (SWC WASM Fallback)
-
-On this machine, Windows Application Control blocks the native `@next/swc-win32-x64-msvc` binary (`next-swc.win32-x64-msvc.node`), and Next.js 16.5.3's automatic WASM fallback loader has a Windows path-resolution bug. `scripts/run-next.mjs` runs Next.js with `@next/swc-wasm-nodejs` and `--webpack` (via `@tailwindcss/postcss`) without modifying Windows security settings or patching `node_modules`.
+### Windows Note (SWC WASM Fallback)
+On this machine, Windows Application Control blocks the native `@next/swc-win32-x64-msvc` binary, so `scripts/run-next.mjs` runs Next.js with `@next/swc-wasm-nodejs` and `--webpack` (via `@tailwindcss/postcss`).
 
 ## Next Steps (Pending Approval)
-
-Later phases can introduce ticket assignment UI, richer admin workflows, pagination/search, and deployment hardening.
+Phase 5 ends here. Waiting for approval before proceeding to Phase 6.

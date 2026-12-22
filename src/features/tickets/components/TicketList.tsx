@@ -6,8 +6,10 @@ import {
   createTicketCommentRequest,
   fetchTicketComments,
 } from "@/features/tickets/api/ticketsApi";
+import type { UserProfile } from "@/types/auth";
 import {
   PRIORITY_LABELS,
+  PRIORITY_OPTIONS,
   STATUS_FILTER_OPTIONS,
   STATUS_LABELS,
   STATUS_OPTIONS,
@@ -16,6 +18,7 @@ import {
   type TicketPriority,
   type TicketStatus,
   type TicketStatusFilter,
+  type UpdateTicketInput,
 } from "@/types/ticket";
 
 interface TicketListProps {
@@ -23,12 +26,15 @@ interface TicketListProps {
   totalCount: number;
   statusFilter: TicketStatusFilter;
   isAdmin: boolean;
+  admins: UserProfile[];
   isLoading: boolean;
   errorMessage: string | null;
   updatingTicketId: string | null;
+  deletingTicketId: string | null;
   onRetry: () => void;
   onStatusFilterChange: (filter: TicketStatusFilter) => void;
-  onUpdateStatus: (ticketId: string, nextStatus: TicketStatus) => Promise<void>;
+  onUpdateTicket: (ticketId: string, input: UpdateTicketInput) => Promise<void>;
+  onDeleteTicket: (ticketId: string) => Promise<void>;
 }
 
 const PRIORITY_STYLES: Record<TicketPriority, string> = {
@@ -226,13 +232,18 @@ export function TicketList({
   totalCount,
   statusFilter,
   isAdmin,
+  admins,
   isLoading,
   errorMessage,
   updatingTicketId,
+  deletingTicketId,
   onRetry,
   onStatusFilterChange,
-  onUpdateStatus,
+  onUpdateTicket,
+  onDeleteTicket,
 }: TicketListProps) {
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
   return (
     <section className="rounded-lg border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -322,77 +333,179 @@ export function TicketList({
           </div>
         ) : (
           <ul className="space-y-3">
-            {tickets.map((ticket) => (
-              <li
-                key={ticket.id}
-                className="rounded-md border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-800 dark:bg-zinc-950"
-              >
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span
-                        title={ticket.id}
-                        className="font-mono text-xs text-zinc-500 dark:text-zinc-400"
-                      >
-                        #{shortId(ticket.id)}
-                      </span>
-                      <span
-                        className={`rounded px-2 py-0.5 text-xs font-medium ${PRIORITY_STYLES[ticket.priority]}`}
-                      >
-                        {PRIORITY_LABELS[ticket.priority]}
-                      </span>
-                      <span
-                        className={`rounded px-2 py-0.5 text-xs font-medium ${STATUS_STYLES[ticket.status]}`}
-                      >
-                        {STATUS_LABELS[ticket.status]}
-                      </span>
+            {tickets.map((ticket) => {
+              const isBusy =
+                updatingTicketId === ticket.id || deletingTicketId === ticket.id;
+              const isConfirmingDelete = confirmDeleteId === ticket.id;
+
+              return (
+                <li
+                  key={ticket.id}
+                  className="rounded-md border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-800 dark:bg-zinc-950"
+                >
+                  <div className="flex flex-col gap-3">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          title={ticket.id}
+                          className="font-mono text-xs text-zinc-500 dark:text-zinc-400"
+                        >
+                          #{shortId(ticket.id)}
+                        </span>
+                        <span
+                          className={`rounded px-2 py-0.5 text-xs font-medium ${PRIORITY_STYLES[ticket.priority]}`}
+                        >
+                          {PRIORITY_LABELS[ticket.priority]}
+                        </span>
+                        <span
+                          className={`rounded px-2 py-0.5 text-xs font-medium ${STATUS_STYLES[ticket.status]}`}
+                        >
+                          {STATUS_LABELS[ticket.status]}
+                        </span>
+                        <span className="text-xs text-zinc-500 dark:text-zinc-400">
+                          {ticket.assignedToName
+                            ? `Assigned: ${ticket.assignedToName}`
+                            : "Unassigned"}
+                        </span>
+                      </div>
+
+                      <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                        {ticket.title}
+                      </h3>
+                      <p className="whitespace-pre-wrap text-sm text-zinc-600 dark:text-zinc-400">
+                        {ticket.description}
+                      </p>
+                      <p className="pt-1 text-xs text-zinc-500 dark:text-zinc-400">
+                        Created by {ticket.createdByName} ·{" "}
+                        {formatDate(ticket.createdAt)}
+                      </p>
                     </div>
 
-                    <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                      {ticket.title}
-                    </h3>
-                    <p className="whitespace-pre-wrap text-sm text-zinc-600 dark:text-zinc-400">
-                      {ticket.description}
-                    </p>
-                    <p className="pt-1 text-xs text-zinc-500 dark:text-zinc-400">
-                      Created by {ticket.createdByName} ·{" "}
-                      {formatDate(ticket.createdAt)}
-                    </p>
+                    {isAdmin && (
+                      <div className="flex flex-wrap items-end gap-3 border-t border-zinc-200 pt-3 dark:border-zinc-800">
+                        <div>
+                          <label
+                            htmlFor={`status-${ticket.id}`}
+                            className="block text-xs font-medium text-zinc-600 dark:text-zinc-400"
+                          >
+                            Status
+                          </label>
+                          <select
+                            id={`status-${ticket.id}`}
+                            value={ticket.status}
+                            disabled={isBusy}
+                            onChange={(event) =>
+                              void onUpdateTicket(ticket.id, {
+                                status: event.target.value as TicketStatus,
+                              })
+                            }
+                            className="mt-1 rounded-md border border-zinc-300 bg-white px-2.5 py-1 text-xs text-zinc-900 outline-none focus:border-zinc-500 disabled:opacity-60 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                          >
+                            {STATUS_OPTIONS.map((option) => (
+                              <option key={option.value} value={option.value}>
+                                {option.label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div>
+                          <label
+                            htmlFor={`priority-${ticket.id}`}
+                            className="block text-xs font-medium text-zinc-600 dark:text-zinc-400"
+                          >
+                            Priority
+                          </label>
+                          <select
+                            id={`priority-${ticket.id}`}
+                            value={ticket.priority}
+                            disabled={isBusy}
+                            onChange={(event) =>
+                              void onUpdateTicket(ticket.id, {
+                                priority: event.target.value as TicketPriority,
+                              })
+                            }
+                            className="mt-1 rounded-md border border-zinc-300 bg-white px-2.5 py-1 text-xs text-zinc-900 outline-none focus:border-zinc-500 disabled:opacity-60 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                          >
+                            {PRIORITY_OPTIONS.map((option) => (
+                              <option key={option.value} value={option.value}>
+                                {option.label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div>
+                          <label
+                            htmlFor={`assignee-${ticket.id}`}
+                            className="block text-xs font-medium text-zinc-600 dark:text-zinc-400"
+                          >
+                            Assigned to
+                          </label>
+                          <select
+                            id={`assignee-${ticket.id}`}
+                            value={ticket.assignedTo ?? ""}
+                            disabled={isBusy}
+                            onChange={(event) =>
+                              void onUpdateTicket(ticket.id, {
+                                assignedTo: event.target.value || null,
+                              })
+                            }
+                            className="mt-1 rounded-md border border-zinc-300 bg-white px-2.5 py-1 text-xs text-zinc-900 outline-none focus:border-zinc-500 disabled:opacity-60 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                          >
+                            <option value="">Unassigned</option>
+                            {admins.map((admin) => (
+                              <option key={admin.id} value={admin.id}>
+                                {admin.fullName}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div className="ml-auto flex items-center gap-2">
+                          {isConfirmingDelete ? (
+                            <>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => {
+                                  setConfirmDeleteId(null);
+                                  void onDeleteTicket(ticket.id);
+                                }}
+                                className="rounded-md bg-red-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-red-700 disabled:opacity-60"
+                              >
+                                {deletingTicketId === ticket.id
+                                  ? "Deleting..."
+                                  : "Confirm delete"}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => setConfirmDeleteId(null)}
+                                className="rounded-md border border-zinc-300 px-2.5 py-1 text-xs font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                              >
+                                Cancel
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => setConfirmDeleteId(ticket.id)}
+                              className="rounded-md border border-red-200 px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-60 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950/60"
+                            >
+                              Delete
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
                   </div>
 
-                  {isAdmin && (
-                    <div className="shrink-0">
-                      <label
-                        htmlFor={`status-${ticket.id}`}
-                        className="block text-xs font-medium text-zinc-600 dark:text-zinc-400"
-                      >
-                        Status
-                      </label>
-                      <select
-                        id={`status-${ticket.id}`}
-                        value={ticket.status}
-                        disabled={updatingTicketId === ticket.id}
-                        onChange={(event) =>
-                          void onUpdateStatus(
-                            ticket.id,
-                            event.target.value as TicketStatus
-                          )
-                        }
-                        className="mt-1 rounded-md border border-zinc-300 bg-white px-2.5 py-1.5 text-xs text-zinc-900 outline-none focus:border-zinc-500 focus:ring-2 focus:ring-zinc-200 disabled:opacity-60 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:focus:border-zinc-500 dark:focus:ring-zinc-800"
-                      >
-                        {STATUS_OPTIONS.map((option) => (
-                          <option key={option.value} value={option.value}>
-                            {option.label}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  )}
-                </div>
-
-                <TicketCommentsSection ticketId={ticket.id} />
-              </li>
-            ))}
+                  <TicketCommentsSection ticketId={ticket.id} />
+                </li>
+              );
+            })}
           </ul>
         )}
       </div>

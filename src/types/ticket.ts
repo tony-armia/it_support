@@ -15,6 +15,7 @@ export interface Ticket {
   createdBy: string;
   createdByName: string;
   assignedTo: string | null;
+  assignedToName: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -43,8 +44,10 @@ export interface CreateTicketInput {
   priority: TicketPriority;
 }
 
-export interface UpdateTicketStatusInput {
-  status: TicketStatus;
+export interface UpdateTicketInput {
+  status?: TicketStatus;
+  priority?: TicketPriority;
+  assignedTo?: string | null;
 }
 
 export interface CreateCommentInput {

@@ -2,6 +2,18 @@ import { NextResponse } from "next/server";
 
 export type FieldErrors = Record<string, string>;
 
+export const PRIVATE_NO_STORE_HEADERS: Record<string, string> = {
+  "Cache-Control": "no-store, private",
+  Vary: "Cookie, Authorization",
+};
+
+export function jsonPrivate<T>(data: T, status = 200) {
+  return NextResponse.json(data, {
+    status,
+    headers: PRIVATE_NO_STORE_HEADERS,
+  });
+}
+
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
@@ -37,7 +49,10 @@ export function jsonError(
           : {}),
       },
     },
-    { status }
+    {
+      status,
+      headers: PRIVATE_NO_STORE_HEADERS,
+    }
   );
 }
 
@@ -79,7 +94,11 @@ export function handleApiError(error: unknown) {
     return jsonError(error.status, error.code, error.message, error.fieldErrors);
   }
 
-  console.error("[API Error]", error);
+  // Never log tokens, passwords, cookies, or full request payloads.
+  console.error(
+    "[API Error]",
+    error instanceof Error ? { name: error.name, message: error.message } : "Unknown error"
+  );
   return jsonError(
     500,
     "INTERNAL_SERVER_ERROR",

@@ -1,14 +1,16 @@
 "use client";
 
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import type { AuthChangeEvent, Session } from "@supabase/supabase-js";
-import { AuthPanel } from "@/features/auth/components/AuthPanel";
 import {
   ClientApiError,
   createTicketRequest,
+  deleteTicketRequest,
+  fetchAssignableAdmins,
   fetchDashboard,
   fetchTickets,
-  updateTicketStatusRequest,
+  updateTicketRequest,
 } from "@/features/tickets/api/ticketsApi";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import type { UserProfile } from "@/types/auth";
@@ -16,12 +18,17 @@ import type {
   CreateTicketInput,
   DashboardStats,
   Ticket,
-  TicketStatus,
   TicketStatusFilter,
+  UpdateTicketInput,
 } from "@/types/ticket";
 import { TicketForm } from "./TicketForm";
 import { TicketList } from "./TicketList";
 import { TicketStats } from "./TicketStats";
+
+interface TicketDashboardProps {
+  mode: "employee" | "admin";
+  initialProfile: UserProfile;
+}
 
 const EMPTY_STATS: DashboardStats = {
   total: 0,
@@ -30,22 +37,34 @@ const EMPTY_STATS: DashboardStats = {
   resolved: 0,
 };
 
-export function TicketDashboard() {
-  const [authReady, setAuthReady] = useState(false);
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
-  const [authConfigError, setAuthConfigError] = useState<string | null>(null);
+export function TicketDashboard({
+  mode,
+  initialProfile,
+}: TicketDashboardProps) {
+  const router = useRouter();
+  const isAdminView = mode === "admin" && initialProfile.role === "admin";
 
-  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [profile, setProfile] = useState<UserProfile>(initialProfile);
   const [stats, setStats] = useState<DashboardStats>(EMPTY_STATS);
   const [tickets, setTickets] = useState<Ticket[]>([]);
+  const [admins, setAdmins] = useState<UserProfile[]>([]);
   const [statusFilter, setStatusFilter] = useState<TicketStatusFilter>("all");
 
-  const [isLoadingDashboard, setIsLoadingDashboard] = useState(false);
-  const [isLoadingTickets, setIsLoadingTickets] = useState(false);
+  const [isLoadingDashboard, setIsLoadingDashboard] = useState(true);
+  const [isLoadingTickets, setIsLoadingTickets] = useState(true);
   const [dashboardError, setDashboardError] = useState<string | null>(null);
   const [ticketsError, setTicketsError] = useState<string | null>(null);
   const [updatingTicketId, setUpdatingTicketId] = useState<string | null>(null);
+  const [deletingTicketId, setDeletingTicketId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+
+  const redirectToLogin = useCallback(() => {
+    const target = mode === "admin" ? "/admin" : "/dashboard";
+    router.replace(
+      `/login?error=session_expired&next=${encodeURIComponent(target)}`
+    );
+    router.refresh();
+  }, [mode, router]);
 
   const loadDashboardData = useCallback(async () => {
     setIsLoadingDashboard(true);
@@ -56,10 +75,7 @@ export function TicketDashboard() {
       setProfile(data.user);
     } catch (error) {
       if (error instanceof ClientApiError && error.status === 401) {
-        setIsAuthenticated(false);
-        setProfile(null);
-        setStats(EMPTY_STATS);
-        setTickets([]);
+        redirectToLogin();
         return;
       }
       setDashboardError(
@@ -70,87 +86,33 @@ export function TicketDashboard() {
     } finally {
       setIsLoadingDashboard(false);
     }
-  }, []);
+  }, [redirectToLogin]);
 
-  const loadTicketsData = useCallback(async (filter: TicketStatusFilter) => {
-    setIsLoadingTickets(true);
-    setTicketsError(null);
-    try {
-      const data = await fetchTickets(filter);
-      setTickets(data.tickets);
-    } catch (error) {
-      if (error instanceof ClientApiError && error.status === 401) {
-        setIsAuthenticated(false);
-        setProfile(null);
-        setStats(EMPTY_STATS);
-        setTickets([]);
-        return;
-      }
-      setTicketsError(
-        error instanceof ClientApiError
-          ? error.message
-          : "Failed to load tickets."
-      );
-    } finally {
-      setIsLoadingTickets(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    let isMounted = true;
-    let unsubscribe: (() => void) | undefined;
-
-    async function initAuth() {
+  const loadTicketsData = useCallback(
+    async (filter: TicketStatusFilter) => {
+      setIsLoadingTickets(true);
+      setTicketsError(null);
       try {
-        const supabase = createSupabaseBrowserClient();
-        const {
-          data: { user },
-        } = await supabase.auth.getUser();
-
-        if (!isMounted) return;
-        setIsAuthenticated(Boolean(user));
-        setAuthReady(true);
-
-        const { data } = supabase.auth.onAuthStateChange(
-          (_event: AuthChangeEvent, session: Session | null) => {
-            if (!isMounted) return;
-            setIsAuthenticated(Boolean(session?.user));
-            if (!session?.user) {
-              setProfile(null);
-              setStats(EMPTY_STATS);
-              setTickets([]);
-              setDashboardError(null);
-              setTicketsError(null);
-              setActionError(null);
-            }
-          }
-        );
-
-        unsubscribe = () => data.subscription.unsubscribe();
+        const data = await fetchTickets(filter);
+        setTickets(data.tickets);
       } catch (error) {
-        if (!isMounted) return;
-        setAuthConfigError(
-          error instanceof Error
+        if (error instanceof ClientApiError && error.status === 401) {
+          redirectToLogin();
+          return;
+        }
+        setTicketsError(
+          error instanceof ClientApiError
             ? error.message
-            : "Supabase environment variables are not configured."
+            : "Failed to load tickets."
         );
-        setAuthReady(true);
+      } finally {
+        setIsLoadingTickets(false);
       }
-    }
-
-    void initAuth();
-
-    return () => {
-      isMounted = false;
-      unsubscribe?.();
-    };
-  }, []);
+    },
+    [redirectToLogin]
+  );
 
   useEffect(() => {
-    if (!authReady || !isAuthenticated) {
-      return;
-    }
-
     let cancelled = false;
     fetchDashboard()
       .then((data) => {
@@ -162,10 +124,7 @@ export function TicketDashboard() {
       .catch((error: unknown) => {
         if (cancelled) return;
         if (error instanceof ClientApiError && error.status === 401) {
-          setIsAuthenticated(false);
-          setProfile(null);
-          setStats(EMPTY_STATS);
-          setTickets([]);
+          redirectToLogin();
           return;
         }
         setDashboardError(
@@ -175,21 +134,15 @@ export function TicketDashboard() {
         );
       })
       .finally(() => {
-        if (!cancelled) {
-          setIsLoadingDashboard(false);
-        }
+        if (!cancelled) setIsLoadingDashboard(false);
       });
 
     return () => {
       cancelled = true;
     };
-  }, [authReady, isAuthenticated]);
+  }, [redirectToLogin]);
 
   useEffect(() => {
-    if (!authReady || !isAuthenticated) {
-      return;
-    }
-
     let cancelled = false;
     fetchTickets(statusFilter)
       .then((data) => {
@@ -200,10 +153,7 @@ export function TicketDashboard() {
       .catch((error: unknown) => {
         if (cancelled) return;
         if (error instanceof ClientApiError && error.status === 401) {
-          setIsAuthenticated(false);
-          setProfile(null);
-          setStats(EMPTY_STATS);
-          setTickets([]);
+          redirectToLogin();
           return;
         }
         setTicketsError(
@@ -213,15 +163,31 @@ export function TicketDashboard() {
         );
       })
       .finally(() => {
-        if (!cancelled) {
-          setIsLoadingTickets(false);
-        }
+        if (!cancelled) setIsLoadingTickets(false);
       });
 
     return () => {
       cancelled = true;
     };
-  }, [authReady, isAuthenticated, statusFilter]);
+  }, [statusFilter, redirectToLogin]);
+
+  useEffect(() => {
+    if (!isAdminView) return;
+    let cancelled = false;
+    fetchAssignableAdmins()
+      .then((data) => {
+        if (!cancelled) setAdmins(data.admins);
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        if (error instanceof ClientApiError && error.status === 401) {
+          redirectToLogin();
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isAdminView, redirectToLogin]);
 
   function handleFilterChange(nextFilter: TicketStatusFilter) {
     setIsLoadingTickets(true);
@@ -233,11 +199,8 @@ export function TicketDashboard() {
     setActionError(null);
     const supabase = createSupabaseBrowserClient();
     await supabase.auth.signOut();
-    setIsAuthenticated(false);
-    setProfile(null);
-    setStats(EMPTY_STATS);
-    setTickets([]);
-    setStatusFilter("all");
+    router.replace("/login");
+    router.refresh();
   }
 
   async function handleCreateTicket(input: CreateTicketInput) {
@@ -246,89 +209,90 @@ export function TicketDashboard() {
     await Promise.all([loadDashboardData(), loadTicketsData(statusFilter)]);
   }
 
-  async function handleUpdateStatus(
-    ticketId: string,
-    nextStatus: TicketStatus
-  ) {
+  async function handleUpdateTicket(ticketId: string, input: UpdateTicketInput) {
     setActionError(null);
     setUpdatingTicketId(ticketId);
     try {
-      await updateTicketStatusRequest(ticketId, nextStatus);
+      await updateTicketRequest(ticketId, input);
       await Promise.all([loadDashboardData(), loadTicketsData(statusFilter)]);
     } catch (error) {
+      if (error instanceof ClientApiError && error.status === 401) {
+        redirectToLogin();
+        return;
+      }
       setActionError(
         error instanceof ClientApiError
           ? error.message
-          : "Failed to update ticket status."
+          : "Failed to update ticket."
       );
     } finally {
       setUpdatingTicketId(null);
     }
   }
 
-  if (!authReady) {
-    return (
-      <div className="rounded-lg border border-dashed border-zinc-300 bg-white px-6 py-10 text-center text-sm text-zinc-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-400">
-        Checking session...
-      </div>
-    );
+  async function handleDeleteTicket(ticketId: string) {
+    setActionError(null);
+    setDeletingTicketId(ticketId);
+    try {
+      await deleteTicketRequest(ticketId);
+      await Promise.all([loadDashboardData(), loadTicketsData(statusFilter)]);
+    } catch (error) {
+      if (error instanceof ClientApiError && error.status === 401) {
+        redirectToLogin();
+        return;
+      }
+      setActionError(
+        error instanceof ClientApiError
+          ? error.message
+          : "Failed to delete ticket."
+      );
+    } finally {
+      setDeletingTicketId(null);
+    }
   }
 
-  if (authConfigError) {
-    return (
-      <div
-        role="alert"
-        className="rounded-lg border border-amber-300 bg-amber-50 p-5 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200"
-      >
-        <p className="font-semibold">Supabase Configuration Required</p>
-        <p className="mt-1">{authConfigError}</p>
-        <p className="mt-2 text-xs">
-          Copy <code>.env.example</code> to <code>.env.local</code>, add your
-          project URL and anon key, then restart the dev server.
-        </p>
-      </div>
-    );
-  }
-
-  if (!isAuthenticated) {
-    return (
-      <AuthPanel
-        onSignedIn={() => {
-          setIsLoadingDashboard(true);
-          setIsLoadingTickets(true);
-          setIsAuthenticated(true);
-        }}
-      />
-    );
-  }
-
-  const isAdmin = profile?.role === "admin";
+  const scopeLabel =
+    profile.role === "admin" ? "All tickets" : "Your tickets";
 
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-3 rounded-lg border border-zinc-200 bg-white px-4 py-3 sm:flex-row sm:items-center sm:justify-between dark:border-zinc-800 dark:bg-zinc-900">
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <span className="font-medium text-zinc-900 dark:text-zinc-100">
-            {profile?.fullName ?? "Loading profile..."}
+            {profile.fullName}
           </span>
-          {profile && (
-            <>
-              <span className="text-zinc-500 dark:text-zinc-400">
-                {profile.email}
-              </span>
-              <span className="rounded border border-zinc-300 px-2 py-0.5 text-xs font-medium capitalize text-zinc-700 dark:border-zinc-700 dark:text-zinc-300">
-                {profile.role}
-              </span>
-            </>
-          )}
+          <span className="text-zinc-500 dark:text-zinc-400">
+            {profile.email}
+          </span>
+          <span className="rounded border border-zinc-300 px-2 py-0.5 text-xs font-medium capitalize text-zinc-700 dark:border-zinc-700 dark:text-zinc-300">
+            {profile.role}
+          </span>
         </div>
-        <button
-          type="button"
-          onClick={() => void handleSignOut()}
-          className="self-start rounded-md border border-zinc-300 px-3 py-1 text-xs font-medium text-zinc-800 hover:bg-zinc-100 sm:self-auto dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
-        >
-          Sign out
-        </button>
+        <div className="flex items-center gap-3">
+          {profile.role === "admin" && mode === "employee" && (
+            <Link
+              href="/admin"
+              className="text-xs font-medium text-zinc-700 underline hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-zinc-100"
+            >
+              Open Admin Console
+            </Link>
+          )}
+          {mode === "admin" && (
+            <Link
+              href="/dashboard"
+              className="text-xs font-medium text-zinc-700 underline hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-zinc-100"
+            >
+              Standard View
+            </Link>
+          )}
+          <button
+            type="button"
+            onClick={() => void handleSignOut()}
+            className="rounded-md border border-zinc-300 px-3 py-1 text-xs font-medium text-zinc-800 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
+          >
+            Sign out
+          </button>
+        </div>
       </div>
 
       {dashboardError && (
@@ -358,7 +322,7 @@ export function TicketDashboard() {
 
       <TicketStats
         stats={stats}
-        scopeLabel={isAdmin ? "All tickets" : "Your tickets"}
+        scopeLabel={scopeLabel}
         isLoading={isLoadingDashboard}
       />
 
@@ -368,13 +332,16 @@ export function TicketDashboard() {
           tickets={tickets}
           totalCount={stats.total}
           statusFilter={statusFilter}
-          isAdmin={isAdmin}
+          isAdmin={isAdminView}
+          admins={admins}
           isLoading={isLoadingTickets}
           errorMessage={ticketsError}
           updatingTicketId={updatingTicketId}
+          deletingTicketId={deletingTicketId}
           onRetry={() => void loadTicketsData(statusFilter)}
           onStatusFilterChange={handleFilterChange}
-          onUpdateStatus={handleUpdateStatus}
+          onUpdateTicket={handleUpdateTicket}
+          onDeleteTicket={handleDeleteTicket}
         />
       </div>
     </div>

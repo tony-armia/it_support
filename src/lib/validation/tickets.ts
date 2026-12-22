@@ -4,7 +4,7 @@ import type {
   TicketPriority,
   TicketStatus,
   TicketStatusFilter,
-  UpdateTicketStatusInput,
+  UpdateTicketInput,
 } from "../../types/ticket";
 
 const UUID_REGEX =
@@ -24,7 +24,7 @@ const VALID_STATUSES = new Set<TicketStatus>([
 ]);
 
 const ALLOWED_CREATE_TICKET_KEYS = new Set(["title", "description", "priority"]);
-const ALLOWED_UPDATE_TICKET_KEYS = new Set(["status"]);
+const ALLOWED_UPDATE_TICKET_KEYS = new Set(["status", "priority", "assignedTo"]);
 const ALLOWED_CREATE_COMMENT_KEYS = new Set(["body"]);
 
 export type ValidationResult<T> =
@@ -124,7 +124,7 @@ export function validateCreateTicketPayload(
 
 export function validateUpdateTicketPayload(
   payload: unknown
-): ValidationResult<UpdateTicketStatusInput> {
+): ValidationResult<UpdateTicketInput> {
   if (!isPlainObject(payload)) {
     return {
       ok: false,
@@ -133,20 +133,59 @@ export function validateUpdateTicketPayload(
     };
   }
 
+  const keys = Object.keys(payload);
+  if (keys.length === 0) {
+    return {
+      ok: false,
+      message: "Provide at least one updatable field: status, priority, or assignedTo.",
+      fieldErrors: {},
+    };
+  }
+
   const fieldErrors: Record<string, string> = {};
 
-  for (const key of Object.keys(payload)) {
+  for (const key of keys) {
     if (!ALLOWED_UPDATE_TICKET_KEYS.has(key)) {
       fieldErrors[key] = `Field "${key}" cannot be updated via this endpoint.`;
     }
   }
 
-  const rawStatus = payload.status;
-  if (
-    typeof rawStatus !== "string" ||
-    !VALID_STATUSES.has(rawStatus as TicketStatus)
-  ) {
-    fieldErrors.status = "Status must be one of: open, in_progress, resolved.";
+  const value: UpdateTicketInput = {};
+
+  if ("status" in payload) {
+    const rawStatus = payload.status;
+    if (
+      typeof rawStatus !== "string" ||
+      !VALID_STATUSES.has(rawStatus as TicketStatus)
+    ) {
+      fieldErrors.status = "Status must be one of: open, in_progress, resolved.";
+    } else {
+      value.status = rawStatus as TicketStatus;
+    }
+  }
+
+  if ("priority" in payload) {
+    const rawPriority = payload.priority;
+    if (
+      typeof rawPriority !== "string" ||
+      !VALID_PRIORITIES.has(rawPriority as TicketPriority)
+    ) {
+      fieldErrors.priority =
+        "Priority must be one of: low, medium, high, critical.";
+    } else {
+      value.priority = rawPriority as TicketPriority;
+    }
+  }
+
+  if ("assignedTo" in payload) {
+    const rawAssignee = payload.assignedTo;
+    if (rawAssignee === null) {
+      value.assignedTo = null;
+    } else if (typeof rawAssignee === "string" && isValidUuid(rawAssignee)) {
+      value.assignedTo = rawAssignee;
+    } else {
+      fieldErrors.assignedTo = "assignedTo must be a valid UUID or null.";
+    }
   }
 
   if (Object.keys(fieldErrors).length > 0) {
@@ -159,9 +198,7 @@ export function validateUpdateTicketPayload(
 
   return {
     ok: true,
-    value: {
-      status: rawStatus as TicketStatus,
-    },
+    value,
   };
 }
 

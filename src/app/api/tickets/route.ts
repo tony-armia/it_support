@@ -1,4 +1,4 @@
-import { NextResponse, type NextRequest } from "next/server";
+import type { NextRequest } from "next/server";
 import {
   createTicket,
   listTickets,
@@ -6,9 +6,11 @@ import {
 import {
   ApiError,
   handleApiError,
+  jsonPrivate,
   parseJsonBody,
 } from "@/lib/api/errors";
 import { requireAuthenticatedUser } from "@/lib/auth/session";
+import { verifySameOrigin } from "@/lib/security/csrf";
 import {
   validateCreateTicketPayload,
   validateStatusFilter,
@@ -30,7 +32,7 @@ export async function GET(request: NextRequest) {
     }
 
     const tickets = await listTickets(supabase, statusResult.value);
-    return NextResponse.json({ tickets }, { status: 200 });
+    return jsonPrivate({ tickets }, 200);
   } catch (error) {
     return handleApiError(error);
   }
@@ -38,6 +40,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
+    verifySameOrigin(request);
     const { supabase, user } = await requireAuthenticatedUser(request);
 
     const body = await parseJsonBody(request);
@@ -53,7 +56,7 @@ export async function POST(request: NextRequest) {
 
     // Ownership (created_by) comes strictly from verified authentication.
     const ticket = await createTicket(supabase, user.id, validation.value);
-    return NextResponse.json({ ticket }, { status: 201 });
+    return jsonPrivate({ ticket }, 201);
   } catch (error) {
     return handleApiError(error);
   }

@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { ApiError } from "@/lib/api/errors";
-import type { UserRole } from "@/types/auth";
+import type { UserProfile, UserRole } from "@/types/auth";
 import type {
   CreateCommentInput,
   CreateTicketInput,
@@ -10,6 +10,7 @@ import type {
   TicketPriority,
   TicketStatus,
   TicketStatusFilter,
+  UpdateTicketInput,
 } from "@/types/ticket";
 
 interface ProfileSummary {
@@ -28,6 +29,7 @@ interface TicketRow {
   created_at: string;
   updated_at: string;
   creator: ProfileSummary | ProfileSummary[] | null;
+  assignee: ProfileSummary | ProfileSummary[] | null;
 }
 
 interface CommentRow {
@@ -40,8 +42,15 @@ interface CommentRow {
   author: ProfileSummary | ProfileSummary[] | null;
 }
 
+interface AdminProfileRow {
+  id: string;
+  full_name: string;
+  email: string;
+  role: UserRole;
+}
+
 const TICKET_SELECT =
-  "id, title, description, priority, status, created_by, assigned_to, created_at, updated_at, creator:profiles!tickets_created_by_fkey(full_name, role)";
+  "id, title, description, priority, status, created_by, assigned_to, created_at, updated_at, creator:profiles!tickets_created_by_fkey(full_name, role), assignee:profiles!tickets_assigned_to_fkey(full_name, role)";
 
 const COMMENT_SELECT =
   "id, ticket_id, author_id, body, created_at, updated_at, author:profiles!comments_author_id_fkey(full_name, role)";
@@ -53,6 +62,7 @@ function unwrapRelation<T>(value: T | T[] | null | undefined): T | null {
 
 function mapTicketRow(row: TicketRow): Ticket {
   const creator = unwrapRelation(row.creator);
+  const assignee = unwrapRelation(row.assignee);
 
   return {
     id: row.id,
@@ -63,6 +73,9 @@ function mapTicketRow(row: TicketRow): Ticket {
     createdBy: row.created_by,
     createdByName: creator?.full_name ?? "Employee",
     assignedTo: row.assigned_to,
+    assignedToName: row.assigned_to
+      ? (assignee?.full_name ?? "Support Staff")
+      : null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -87,7 +100,10 @@ function throwDatabaseError(
   context: string,
   error: { code?: string; message?: string }
 ): never {
-  console.error(`[Database Error: ${context}]`, error);
+  console.error(`[Database Error: ${context}]`, {
+    code: error.code,
+    message: error.message,
+  });
 
   if (error.code === "42501") {
     throw new ApiError(
@@ -95,6 +111,10 @@ function throwDatabaseError(
       "FORBIDDEN",
       "You do not have permission to perform this action."
     );
+  }
+
+  if (error.code === "23514") {
+    throw new ApiError(400, "CONSTRAINT_VIOLATION", "Invalid field value.");
   }
 
   throw new ApiError(500, "DATABASE_ERROR", "Database operation failed.");
@@ -168,20 +188,51 @@ export async function createTicket(
   return mapTicketRow(data as unknown as TicketRow);
 }
 
-export async function updateTicketStatus(
+export async function updateTicket(
   supabase: SupabaseClient,
   ticketId: string,
-  nextStatus: TicketStatus
+  input: UpdateTicketInput
 ): Promise<Ticket | null> {
+  if (input.assignedTo !== undefined && input.assignedTo !== null) {
+    const { data: assignee, error: assigneeError } = await supabase
+      .from("profiles")
+      .select("id, role")
+      .eq("id", input.assignedTo)
+      .maybeSingle<{ id: string; role: UserRole }>();
+
+    if (assigneeError) {
+      throwDatabaseError("verifyTicketAssignee", assigneeError);
+    }
+
+    if (!assignee || assignee.role !== "admin") {
+      throw new ApiError(
+        400,
+        "INVALID_ASSIGNEE",
+        "Tickets can only be assigned to an administrator account.",
+        { assignedTo: "Select a valid administrator." }
+      );
+    }
+  }
+
+  const updateFields: {
+    status?: TicketStatus;
+    priority?: TicketPriority;
+    assigned_to?: string | null;
+  } = {};
+
+  if (input.status !== undefined) updateFields.status = input.status;
+  if (input.priority !== undefined) updateFields.priority = input.priority;
+  if (input.assignedTo !== undefined) updateFields.assigned_to = input.assignedTo;
+
   const { data, error } = await supabase
     .from("tickets")
-    .update({ status: nextStatus })
+    .update(updateFields)
     .eq("id", ticketId)
     .select(TICKET_SELECT)
     .maybeSingle();
 
   if (error) {
-    throwDatabaseError("updateTicketStatus", error);
+    throwDatabaseError("updateTicket", error);
   }
 
   if (!data) {
@@ -189,6 +240,24 @@ export async function updateTicketStatus(
   }
 
   return mapTicketRow(data as unknown as TicketRow);
+}
+
+export async function deleteTicket(
+  supabase: SupabaseClient,
+  ticketId: string
+): Promise<boolean> {
+  const { data, error } = await supabase
+    .from("tickets")
+    .delete()
+    .eq("id", ticketId)
+    .select("id")
+    .maybeSingle();
+
+  if (error) {
+    throwDatabaseError("deleteTicket", error);
+  }
+
+  return Boolean(data);
 }
 
 export async function listTicketComments(
@@ -267,4 +336,25 @@ export async function getDashboardStats(
   }
 
   return stats;
+}
+
+export async function listAssignableAdmins(
+  supabase: SupabaseClient
+): Promise<UserProfile[]> {
+  const { data, error } = await supabase
+    .from("profiles")
+    .select("id, full_name, email, role")
+    .eq("role", "admin")
+    .order("full_name", { ascending: true });
+
+  if (error) {
+    throwDatabaseError("listAssignableAdmins", error);
+  }
+
+  return ((data ?? []) as AdminProfileRow[]).map((row) => ({
+    id: row.id,
+    fullName: row.full_name,
+    email: row.email,
+    role: row.role,
+  }));
 }

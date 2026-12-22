@@ -1,16 +1,23 @@
 "use client";
 
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { sanitizeNextPath } from "@/lib/auth/redirects";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
 interface AuthPanelProps {
-  onSignedIn: () => void;
+  nextPath?: string;
+  initialError?: string | null;
 }
 
-export function AuthPanel({ onSignedIn }: AuthPanelProps) {
+export function AuthPanel({ nextPath, initialError }: AuthPanelProps) {
+  const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(
+    initialError ?? null
+  );
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -37,7 +44,9 @@ export function AuthPanel({ onSignedIn }: AuthPanelProps) {
       }
 
       setPassword("");
-      onSignedIn();
+      const safeTarget = sanitizeNextPath(nextPath, "/dashboard");
+      router.replace(safeTarget);
+      router.refresh();
     } catch (error) {
       setErrorMessage(
         error instanceof Error ? error.message : "Failed to sign in."
@@ -49,10 +58,9 @@ export function AuthPanel({ onSignedIn }: AuthPanelProps) {
 
   return (
     <section className="mx-auto max-w-md rounded-lg border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-900">
-      <h2 className="text-lg font-semibold">Sign in</h2>
+      <h1 className="text-lg font-semibold">Sign in</h1>
       <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
-        Sign in with an existing Supabase test user (employee or admin) to
-        access the IT Support Desk API.
+        Sign in with your verified IT Support Desk account.
       </p>
 
       <form onSubmit={handleSubmit} noValidate className="mt-5 space-y-4">
@@ -76,12 +84,20 @@ export function AuthPanel({ onSignedIn }: AuthPanelProps) {
         </div>
 
         <div>
-          <label
-            htmlFor="auth-password"
-            className="block text-sm font-medium text-zinc-800 dark:text-zinc-200"
-          >
-            Password
-          </label>
+          <div className="flex items-center justify-between">
+            <label
+              htmlFor="auth-password"
+              className="block text-sm font-medium text-zinc-800 dark:text-zinc-200"
+            >
+              Password
+            </label>
+            <Link
+              href="/forgot-password"
+              className="text-xs text-zinc-600 underline hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100"
+            >
+              Forgot password?
+            </Link>
+          </div>
           <input
             id="auth-password"
             name="password"
@@ -111,6 +127,16 @@ export function AuthPanel({ onSignedIn }: AuthPanelProps) {
           {isSubmitting ? "Signing in..." : "Sign in"}
         </button>
       </form>
+
+      <p className="mt-4 text-center text-xs text-zinc-600 dark:text-zinc-400">
+        Need an employee account?{" "}
+        <Link
+          href="/register"
+          className="font-medium text-zinc-900 underline dark:text-zinc-100"
+        >
+          Register
+        </Link>
+      </p>
     </section>
   );
 }

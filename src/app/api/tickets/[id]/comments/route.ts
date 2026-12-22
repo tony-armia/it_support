@@ -1,4 +1,4 @@
-import { NextResponse, type NextRequest } from "next/server";
+import type { NextRequest } from "next/server";
 import {
   createTicketComment,
   listTicketComments,
@@ -6,9 +6,11 @@ import {
 import {
   ApiError,
   handleApiError,
+  jsonPrivate,
   parseJsonBody,
 } from "@/lib/api/errors";
 import { requireAuthenticatedUser } from "@/lib/auth/session";
+import { verifySameOrigin } from "@/lib/security/csrf";
 import {
   isValidUuid,
   validateCreateCommentPayload,
@@ -35,7 +37,7 @@ export async function GET(
       throw new ApiError(404, "NOT_FOUND", "Ticket not found.");
     }
 
-    return NextResponse.json({ comments }, { status: 200 });
+    return jsonPrivate({ comments }, 200);
   } catch (error) {
     return handleApiError(error);
   }
@@ -46,6 +48,7 @@ export async function POST(
   { params }: CommentsRouteParams
 ) {
   try {
+    verifySameOrigin(request);
     const { supabase, user } = await requireAuthenticatedUser(request);
     const { id } = await params;
 
@@ -75,7 +78,7 @@ export async function POST(
       throw new ApiError(404, "NOT_FOUND", "Ticket not found.");
     }
 
-    return NextResponse.json({ comment }, { status: 201 });
+    return jsonPrivate({ comment }, 201);
   } catch (error) {
     return handleApiError(error);
   }

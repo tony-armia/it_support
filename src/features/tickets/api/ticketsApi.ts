@@ -5,8 +5,8 @@ import type {
   DashboardStats,
   Ticket,
   TicketComment,
-  TicketStatus,
   TicketStatusFilter,
+  UpdateTicketInput,
 } from "@/types/ticket";
 
 interface ApiErrorPayload {
@@ -39,6 +39,7 @@ export class ClientApiError extends Error {
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, {
     ...init,
+    cache: "no-store",
     headers: {
       ...(init?.body ? { "Content-Type": "application/json" } : {}),
       ...init?.headers,
@@ -69,7 +70,7 @@ export async function fetchDashboard(): Promise<{
   stats: DashboardStats;
   user: UserProfile;
 }> {
-  return requestJson("/api/dashboard", { cache: "no-store" });
+  return requestJson("/api/dashboard");
 }
 
 export async function fetchTickets(
@@ -77,7 +78,7 @@ export async function fetchTickets(
 ): Promise<{ tickets: Ticket[] }> {
   const query =
     statusFilter === "all" ? "" : `?status=${encodeURIComponent(statusFilter)}`;
-  return requestJson(`/api/tickets${query}`, { cache: "no-store" });
+  return requestJson(`/api/tickets${query}`);
 }
 
 export async function createTicketRequest(
@@ -89,22 +90,34 @@ export async function createTicketRequest(
   });
 }
 
-export async function updateTicketStatusRequest(
+export async function updateTicketRequest(
   ticketId: string,
-  status: TicketStatus
+  input: UpdateTicketInput
 ): Promise<{ ticket: Ticket }> {
   return requestJson(`/api/tickets/${encodeURIComponent(ticketId)}`, {
     method: "PATCH",
-    body: JSON.stringify({ status }),
+    body: JSON.stringify(input),
   });
+}
+
+export async function deleteTicketRequest(
+  ticketId: string
+): Promise<{ deleted: boolean; id: string }> {
+  return requestJson(`/api/tickets/${encodeURIComponent(ticketId)}`, {
+    method: "DELETE",
+  });
+}
+
+export async function fetchAssignableAdmins(): Promise<{
+  admins: UserProfile[];
+}> {
+  return requestJson("/api/admin/admins");
 }
 
 export async function fetchTicketComments(
   ticketId: string
 ): Promise<{ comments: TicketComment[] }> {
-  return requestJson(`/api/tickets/${encodeURIComponent(ticketId)}/comments`, {
-    cache: "no-store",
-  });
+  return requestJson(`/api/tickets/${encodeURIComponent(ticketId)}/comments`);
 }
 
 export async function createTicketCommentRequest(
