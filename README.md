@@ -2,27 +2,23 @@
 
 A minimal Internal IT Support Desk web application built with Next.js App Router, TypeScript, Tailwind CSS, and Supabase (PostgreSQL + Auth).
 
-## Current Status: Phase 6 (Testing, Reliability, CI & Documentation)
+## Current Status: Deployment Preparation (Vercel + Supabase + GitHub)
 
-Phase 6 completes the codebase audit, hardens error logging and UI feedback states, adds Vitest unit/component/route-integration tests, Playwright E2E specs, a GitHub Actions CI workflow, and comprehensive architecture/testing documentation. **Deployment is intentionally paused pending approval.**
+The application has completed Phases 1–6 and is prepared locally for deployment to **Vercel** with **Supabase** and **GitHub Actions CI**. **No remote deployment or database change has been executed.**
 
-### Phase 6 Additions
-- **Safe centralized logging:** `src/lib/logging/logger.ts` redacts JWTs, Bearer tokens, API keys, cookies, and passwords before writing server errors.
-- **Permission helpers:** `src/lib/auth/permissions.ts` centralizes RBAC checks for single-source-of-truth testing and reuse.
-- **Consistent UX states:** Added success feedback on ticket creation, updates, deletion, and comment creation; added matching client max-length checks, safe sign-out error handling, visible admin assignee load errors, and accurate ticket counts while loading.
-- **Automated tests:**
-  - Vitest unit tests (`tests/unit/`): validation, permissions, security (CSRF, open redirect, log redaction), and `ticketService`.
-  - React Testing Library component tests (`tests/components/`): `TicketForm`, `TicketList`, `AuthPanel`, and `RegisterForm`.
-  - API route integration tests (`tests/integration/apiRoutes.test.ts`): route handlers with mocked Supabase boundary.
-  - Live HTTP/auth/RLS test script (`scripts/test-api.mjs`) for an isolated Supabase test database.
-  - Playwright E2E tests (`e2e/`): public/security checks and guarded employee/admin journeys.
-- **GitHub Actions CI:** `.github/workflows/ci.yml` runs `lint`, `tsc --noEmit`, `npm test`, and `npm run build` on every push and pull request to `main`.
-- **Documentation:** [docs/testing.md](docs/testing.md) and [docs/architecture.md](docs/architecture.md).
+### Deployment Prep Additions
+- **Vercel / Linux build compatibility:** `scripts/run-next.mjs` now enables the WASM SWC + Webpack fallback **only on Windows** (or when `FORCE_WASM_SWC=1`). Vercel and GitHub Actions Linux builds use Next.js's fast native SWC binary.
+- **Security headers:** `next.config.ts` disables `X-Powered-By` and adds `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, and `Permissions-Policy`.
+- **Production error boundaries:** Added `src/app/error.tsx`, `src/app/global-error.tsx`, and `src/app/not-found.tsx` (no stack traces leaked).
+- **Proxy-safe auth callbacks:** `src/app/auth/callback/route.ts` respects `NEXT_PUBLIC_SITE_URL` / `x-forwarded-host` for canonical HTTPS redirects.
+- **Environment template:** Updated `.env.example` with `NEXT_PUBLIC_SITE_URL`.
+- **Deployment guide:** [docs/deployment.md](docs/deployment.md).
 
 ## Documentation
 
+- [docs/deployment.md](docs/deployment.md) — Vercel, Supabase demo environment, env vars, smoke testing, monitoring, and rollback guide.
 - [docs/architecture.md](docs/architecture.md) — System architecture, layer responsibilities, security model, and pre-deployment checklist.
-- [docs/testing.md](docs/testing.md) — Test strategy, isolated test DB rule, beginner glossary, debugging workflow, and actual Phase 6 results.
+- [docs/testing.md](docs/testing.md) — Test strategy, isolated test DB rule, beginner glossary, debugging workflow, and actual results.
 
 ## Technology Stack
 
